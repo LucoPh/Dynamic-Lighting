@@ -41,6 +41,9 @@ Open **Settings > Devices & services > Dynamic Lighting**.
   means the lights go to the end values straight away.
 - **Individual lights.** Within a period, any light can have its own brightness and
   color temperature. Those values are used as they are, without matching by lumens.
+- **Brightness-only lights** can be in the same period as other lights. What a light
+  supports is detected automatically: these lights only get the brightness, and only
+  show brightness under their own values. Lights that only go on and off are skipped.
 - **Lights that are off stay off.** They get the right setting when switched on.
 - **Night mode** is one fixed setting for all lights between two times: every
   night, or only after you press a button. The button is ignored outside those

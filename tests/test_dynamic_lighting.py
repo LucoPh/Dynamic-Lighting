@@ -246,7 +246,8 @@ async def test_individual_lights_later(hass, env):
         r = await sf.async_init((entry.entry_id, "period"), context=ctx)
         return await sf.async_configure(r["flow_id"], {"next_step_id": "lights"})
     r = await opened(); shown = _shown(r); shared = _lv(100, 30, 4500, 2200)
-    assert list(shown) == ["A (light.a)", "B (light.b)", "C (light.c)", "WHITE (light.white)"] and all(x == (shared, True) for x in shown.values())
+    assert list(shown) == ["A (light.a)", "B (light.b)", "C (light.c)", "WHITE (light.white)"] and all(x == (shared, True) for k, x in shown.items() if "white" not in k)
+    assert shown["WHITE (light.white)"] == ({N[k]: shared[N[k]] for k in ("brightness_start", "brightness_end")}, True)
     r = await sf.async_configure(r["flow_id"], {k: x[0] for k, x in shown.items()} | {"A (light.a)": _lv(50, 10, 3000, 2400), "C (light.c)": _lv(80, 80, 4000, 4000)})
     assert r["type"] is F.MENU and r["description_placeholders"]["status"]; await hass.async_block_till_done()
     assert set(entry.subentries[sid].data["individual"]) == {A, C}
@@ -344,7 +345,7 @@ async def test_back_in_settings(hass, env):
     r = await sf.async_configure(fid, {"next_step_id": "period"})
     r = await sf.async_configure(fid, _sug(r) | {"name": "X", "go_back": True}); assert r["step_id"] == "reconfigure"
     r = await sf.async_configure(fid, {"next_step_id": "lights"}); keep = {k: x[0] for k, x in _shown_lights(r).items()}
-    r = await sf.async_configure(fid, dict.fromkeys(keep, _lv(1, 1, 2000, 2000)) | {"go_back": True}); assert r["step_id"] == "reconfigure"
+    r = await sf.async_configure(fid, {k: {f: 2000 if "Color" in f else 1 for f in v} for k, v in keep.items()} | {"go_back": True}); assert r["step_id"] == "reconfigure"
     assert entry.subentries[sub.subentry_id].title == "Evening" and entry.subentries[sub.subentry_id].data == sub.data
     r = await sf.async_configure(fid, {"next_step_id": "period"}); r = await sf.async_configure(fid, _sug(r) | {"name": "Late"}); await hass.async_block_till_done()
     assert r["step_id"] == "reconfigure" and r["description_placeholders"]["name"] == "Late"
@@ -386,3 +387,27 @@ async def test_start_from_scratch(hass, env):
     r = await fl.async_configure(fid, {"next_step_id": "night_off"}); assert hass.config_entries.async_entries("daylight_lighting")
     r = await fl.async_configure(fid, {"next_step_id": "finish"}); await hass.async_block_till_done()
     assert not hass.config_entries.async_entries("daylight_lighting") and r["result"].data == {} and len(r["result"].subentries) == 2
+
+async def test_brightness_only(hass, env):
+    """Each light shows and gets what it supports."""
+    e = env; entry = await install(hass); await e.plus(20); e.take()
+    hass.states.async_set("light.plug", "on", {"supported_color_modes": ["onoff"], "color_mode": "onoff", "friendly_name": "Plug"})
+    hass.states.async_set("light.rgb", "on", {"supported_color_modes": ["xy"], "color_mode": "xy", "brightness": 255, "friendly_name": "Rgb"})
+    hass.states.async_set("light.gone", "unavailable", {"friendly_name": "Gone"})
+    day = next(s for s in entry.subentries.values() if s.title == "Day")
+    hass.config_entries.async_update_subentry(entry, day, data={**day.data, "lights": [A, X, "light.plug", "light.rgb", "light.gone"]}); await hass.async_block_till_done(); e.take()
+    sf = hass.config_entries.subentries
+    async def opened():
+        r = await sf.async_init((entry.entry_id, "period"), context={"source": "reconfigure", "subentry_id": day.subentry_id})
+        return await sf.async_configure(r["flow_id"], {"next_step_id": "lights"})
+    hass.states.async_set("light.rgb", "on", {"supported_color_modes": ["xy"], "color_mode": "xy", "brightness": 255, "friendly_name": "Rgb"})
+    r = await opened(); shown = _shown_lights(r)
+    assert {k: len(v[0]) for k, v in shown.items()} == {"A (light.a)": 4, "WHITE (light.white)": 2, "Rgb (light.rgb)": 4, "Gone (light.gone)": 4}
+    b = {N["brightness_start"]: 40, N["brightness_end"]: 40}
+    r = await sf.async_configure(r["flow_id"], {k: v[0] for k, v in shown.items()} | {"WHITE (light.white)": b}); await hass.async_block_till_done()
+    assert entry.subentries[day.subentry_id].data["individual"] == {X: {"brightness_start": 40, "brightness_end": 40}}
+    assert (X, 40, None, 10) in e.take()
+    # replaced by a bulb with color temperature: follows the period for that, and shows all fields
+    hass.states.async_set(X, "on", {"supported_color_modes": ["color_temp"], "color_mode": "color_temp", "brightness": 255, "color_temp_kelvin": 3000, "friendly_name": "WHITE"})
+    assert _shown_lights(await opened())["WHITE (light.white)"] == (b | {N["kelvin_start"]: 4500, N["kelvin_end"]: 4500}, False)
+    c = entry.runtime_data.target(X, dt_util.now()); assert (c.brightness, c.kelvin) == (40, 4500)

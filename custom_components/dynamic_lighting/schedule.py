@@ -102,7 +102,7 @@ class Period:
             duration=(seconds(data[CONF_END]) - start) % DAY,
             shared=Values.from_data(data),
             individual={
-                light: Values.from_data(values)
+                light: Values.from_data({**data, **values})
                 for light, values in data.get(CONF_INDIVIDUAL, {}).items()
             },
         )

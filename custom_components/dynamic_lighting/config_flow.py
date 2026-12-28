@@ -6,6 +6,12 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
+from homeassistant.components.light import (
+    ATTR_SUPPORTED_COLOR_MODES,
+    brightness_supported,
+    color_supported,
+    color_temp_supported,
+)
 from homeassistant.config_entries import (
     SOURCE_USER,
     ConfigEntry,
@@ -276,6 +282,19 @@ def _clean_lumens(fields: dict[str, str], user_input: dict[str, Any]) -> dict[st
     }
 
 
+def _supported_values(hass: HomeAssistant, light: str) -> list[str]:
+    """Return the values that a light can use. Without information, all of them."""
+    state = hass.states.get(light)
+    modes = state.attributes.get(ATTR_SUPPORTED_COLOR_MODES) if state else None
+    if not modes:
+        return list(VALUE_NAMES)
+    if not brightness_supported(modes):
+        return []
+    if color_temp_supported(modes) or color_supported(modes):
+        return list(VALUE_NAMES)
+    return [CONF_BRIGHTNESS_START, CONF_BRIGHTNESS_END]
+
+
 def _times_schema(times: Mapping[str, Mapping[str, Any]]) -> vol.Schema:
     """Return a section for each period, open if it is used."""
     fields: dict[Any, Any] = {}
@@ -331,14 +350,21 @@ class _IndividualLights:
 
     async def async_step_lights(self, user_input: dict[str, Any] | None = None) -> Any:
         """Set the values of each light."""
-        lights = _light_fields(self.hass, self._period[CONF_LIGHTS])
+        lights = {
+            field: light
+            for field, light in _light_fields(
+                self.hass, self._period[CONF_LIGHTS]
+            ).items()
+            if _supported_values(self.hass, light)
+        }
         shared = {key: self._period[key] for key in VALUE_NAMES}
         individual = self._period.get(CONF_INDIVIDUAL, {})
         if user_input is not None:
             back = _go_back(user_input)
             chosen = {
                 light: {
-                    key: user_input[field][name] for key, name in VALUE_NAMES.items()
+                    key: user_input[field][VALUE_NAMES[key]]
+                    for key in _supported_values(self.hass, light)
                 }
                 for field, light in lights.items()
             }
@@ -348,7 +374,7 @@ class _IndividualLights:
                 CONF_INDIVIDUAL: {
                     light: values
                     for light, values in chosen.items()
-                    if values != shared
+                    if any(value != shared[key] for key, value in values.items())
                 },
             }
             if back:
@@ -357,14 +383,15 @@ class _IndividualLights:
 
         schema: dict[Any, Any] = {}
         for field, light in lights.items():
-            values = individual.get(light, shared)
+            supported = _supported_values(self.hass, light)
+            values = {**shared, **individual.get(light, {})}
             schema[vol.Required(field)] = section(
                 vol.Schema(
                     {
-                        vol.Required(name, default=values[key]): PERCENT
+                        vol.Required(VALUE_NAMES[key], default=values[key]): PERCENT
                         if key in (CONF_BRIGHTNESS_START, CONF_BRIGHTNESS_END)
                         else KELVIN
-                        for key, name in VALUE_NAMES.items()
+                        for key in supported
                     }
                 ),
                 {"collapsed": light not in individual},
