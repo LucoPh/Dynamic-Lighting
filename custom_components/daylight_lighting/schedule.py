@@ -1,0 +1,100 @@
+"""Work out what a light should be doing at a given moment."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from typing import Any
+
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    CONF_BRIGHTNESS_END,
+    CONF_BRIGHTNESS_START,
+    CONF_END,
+    CONF_KELVIN_END,
+    CONF_KELVIN_START,
+    CONF_LIGHTS,
+    CONF_START,
+)
+
+DAY = 86400
+
+
+def seconds(value: str | time | datetime) -> int:
+    """Return the seconds since midnight on the clock."""
+    if isinstance(value, str):
+        parsed = dt_util.parse_time(value)
+        if parsed is None:
+            raise ValueError(f"Invalid time: {value}")
+        value = parsed
+    return value.hour * 3600 + value.minute * 60 + value.second
+
+
+def in_window(now: datetime, start: str, end: str) -> bool:
+    """Return if now is in a daily window. Equal times mean the whole day."""
+    begin = seconds(start)
+    length = (seconds(end) - begin) % DAY or DAY
+    return (seconds(now) - begin) % DAY < length
+
+
+def last_occurrence(now: datetime, at: str) -> datetime:
+    """Return the most recent moment the clock showed this time."""
+    parsed = dt_util.parse_time(at)
+    assert parsed is not None
+    moment = datetime.combine(now.date(), parsed, tzinfo=now.tzinfo)
+    if moment > now:
+        moment = datetime.combine(
+            now.date() - timedelta(days=1), parsed, tzinfo=now.tzinfo
+        )
+    return moment
+
+
+@dataclass(frozen=True)
+class Period:
+    """A part of the day in which lights move from one setting to another."""
+
+    name: str
+    lights: tuple[str, ...]
+    start: int
+    duration: int
+    brightness: tuple[float, float]
+    kelvin: tuple[float, float]
+
+    @classmethod
+    def from_data(cls, name: str, data: Mapping[str, Any]) -> Period:
+        """Create a period from stored settings."""
+        start = seconds(data[CONF_START])
+        return cls(
+            name=name,
+            lights=tuple(data[CONF_LIGHTS]),
+            start=start,
+            duration=(seconds(data[CONF_END]) - start) % DAY,
+            brightness=(data[CONF_BRIGHTNESS_START], data[CONF_BRIGHTNESS_END]),
+            kelvin=(data[CONF_KELVIN_START], data[CONF_KELVIN_END]),
+        )
+
+    def elapsed(self, now: datetime) -> int:
+        """Return the seconds since this period last started."""
+        return (seconds(now) - self.start) % DAY
+
+    def values(self, now: datetime) -> tuple[float, float, bool]:
+        """Return brightness, color temperature and if the end is reached.
+
+        After its end time a period keeps its end values until another one starts.
+        """
+        elapsed = self.elapsed(now)
+        done = elapsed >= self.duration
+        progress = 1 if done else elapsed / self.duration
+        return (
+            self.brightness[0] + (self.brightness[1] - self.brightness[0]) * progress,
+            self.kelvin[0] + (self.kelvin[1] - self.kelvin[0]) * progress,
+            done,
+        )
+
+
+def active_period(periods: list[Period], light: str, now: datetime) -> Period | None:
+    """Return the period that started most recently for this light."""
+    candidates = [period for period in periods if light in period.lights]
+    return min(candidates, key=lambda period: period.elapsed(now), default=None)

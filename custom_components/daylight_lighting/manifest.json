@@ -1,0 +1,13 @@
+{
+  "domain": "daylight_lighting",
+  "name": "Daylight Lighting",
+  "codeowners": ["@LucoPh"],
+  "config_flow": true,
+  "documentation": "https://github.com/LucoPh/Dynamic-Lighting",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/LucoPh/Dynamic-Lighting/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

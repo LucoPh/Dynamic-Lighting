@@ -1,0 +1,65 @@
+"""Constants for Daylight Lighting."""
+
+from homeassistant.const import Platform
+
+DOMAIN = "daylight_lighting"
+PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
+
+SUBENTRY_PERIOD = "period"
+
+# Period
+CONF_NAME = "name"
+CONF_LIGHTS = "lights"
+CONF_START = "start"
+CONF_END = "end"
+CONF_BRIGHTNESS_START = "brightness_start"
+CONF_BRIGHTNESS_END = "brightness_end"
+CONF_KELVIN_START = "kelvin_start"
+CONF_KELVIN_END = "kelvin_end"
+CONF_ADD_ANOTHER = "add_another"
+
+# Night mode
+CONF_NIGHT_MODE = "night_mode"
+CONF_NIGHT_START = "night_start"
+CONF_NIGHT_END = "night_end"
+CONF_NIGHT_BRIGHTNESS = "night_brightness"
+CONF_NIGHT_KELVIN = "night_kelvin"
+CONF_NIGHT_TRIGGERS = "night_triggers"
+NIGHT_OFF = "off"
+NIGHT_ALWAYS = "always"
+NIGHT_SIGNAL = "signal"
+
+# Manual changes
+CONF_KEEP_MANUAL = "keep_manual"
+CONF_RESET_TIME = "reset_time"
+CONF_BRIGHTNESS_MARGIN = "brightness_margin"
+CONF_KELVIN_MARGIN = "kelvin_margin"
+
+# Matching bulbs
+CONF_LUMENS = "lumens"
+CONF_DIMMING_CURVE = "dimming_curve"
+
+DEFAULT_OPTIONS = {
+    CONF_NIGHT_MODE: NIGHT_SIGNAL,
+    CONF_NIGHT_START: "20:00:00",
+    CONF_NIGHT_END: "06:00:00",
+    CONF_NIGHT_BRIGHTNESS: 10,
+    CONF_NIGHT_KELVIN: 2200,
+    CONF_NIGHT_TRIGGERS: [],
+    CONF_KEEP_MANUAL: True,
+    CONF_RESET_TIME: "06:00:00",
+    CONF_BRIGHTNESS_MARGIN: 3,
+    CONF_KELVIN_MARGIN: 100,
+    CONF_LUMENS: {},
+    CONF_DIMMING_CURVE: 2,
+}
+
+# Seconds
+TRANSITION = 10
+TRANSITION_TURNED_ON = 1
+SETTLE = 15  # time a light gets to finish our own change
+NIGHT_HOLD = 10  # after the bedside button, wait for lights to go off
+
+# Smallest step worth sending, so a bridge is not flooded with commands
+STEP_BRIGHTNESS = 2
+STEP_KELVIN = 50

@@ -1,0 +1,200 @@
+{
+  "config": {
+    "step": {
+      "period": {
+        "title": "Add a period",
+        "description": "During a period, lights move gradually from the start values to the end values. Use the same values twice to keep them steady.\n\nPeriods added so far: {added}",
+        "data": {
+          "name": "Name",
+          "lights": "Lights",
+          "start": "Start time",
+          "end": "End time",
+          "brightness_start": "Brightness at the start",
+          "brightness_end": "Brightness at the end",
+          "kelvin_start": "Color temperature at the start",
+          "kelvin_end": "Color temperature at the end",
+          "add_another": "Add another period after this one"
+        },
+        "data_description": {
+          "lights": "Rooms and groups are replaced by the individual lights in them.",
+          "end": "After this time the lights keep the end values until their next period starts.",
+          "kelvin_start": "Lower is warmer, higher is cooler."
+        }
+      },
+      "night": {
+        "title": "Night mode",
+        "description": "One fixed setting for all lights during the night. It ends by itself at the end time.",
+        "data": {
+          "night_mode": "When to use night mode",
+          "night_start": "Start time",
+          "night_end": "End time",
+          "night_brightness": "Brightness",
+          "night_kelvin": "Color temperature",
+          "night_triggers": "Bedside button"
+        },
+        "data_description": {
+          "night_start": "Night mode can only be active between the start and end time.",
+          "night_triggers": "Optional. Using any of these switches night mode on. You can also switch it on from your own automation."
+        }
+      },
+      "lumens": {
+        "title": "Match bulbs",
+        "description": "Optional. Fill in the maximum lumens of your lights, and brighter ones are dimmed to match the lowest number. Lights you leave empty are not matched.",
+        "data": {
+          "dimming_curve": "Dimming curve"
+        },
+        "data_description": {
+          "dimming_curve": "Lower this if the brighter bulbs still look too bright, raise it if they look too dim."
+        }
+      }
+    },
+    "error": {
+      "no_name": "Enter a name.",
+      "no_lights": "Choose at least one light."
+    },
+    "abort": {
+      "single_instance_allowed": "Daylight Lighting is already set up. Change it from its own page."
+    }
+  },
+  "config_subentries": {
+    "period": {
+      "entry_type": "Period",
+      "initiate_flow": {
+        "user": "Add period",
+        "reconfigure": "Change period"
+      },
+      "step": {
+        "user": {
+          "title": "Add a period",
+          "description": "Lights move gradually from the start values to the end values. Use the same values twice to keep them steady.",
+          "data": {
+            "name": "Name",
+            "lights": "Lights",
+            "start": "Start time",
+            "end": "End time",
+            "brightness_start": "Brightness at the start",
+            "brightness_end": "Brightness at the end",
+            "kelvin_start": "Color temperature at the start",
+            "kelvin_end": "Color temperature at the end"
+          },
+          "data_description": {
+            "lights": "Rooms and groups are replaced by the individual lights in them.",
+            "end": "After this time the lights keep the end values until their next period starts.",
+            "kelvin_start": "Lower is warmer, higher is cooler."
+          }
+        },
+        "reconfigure": {
+          "title": "Change period",
+          "description": "Lights move gradually from the start values to the end values. Use the same values twice to keep them steady.",
+          "data": {
+            "name": "Name",
+            "lights": "Lights",
+            "start": "Start time",
+            "end": "End time",
+            "brightness_start": "Brightness at the start",
+            "brightness_end": "Brightness at the end",
+            "kelvin_start": "Color temperature at the start",
+            "kelvin_end": "Color temperature at the end"
+          },
+          "data_description": {
+            "lights": "Rooms and groups are replaced by the individual lights in them.",
+            "end": "After this time the lights keep the end values until their next period starts.",
+            "kelvin_start": "Lower is warmer, higher is cooler."
+          }
+        }
+      },
+      "error": {
+        "no_name": "Enter a name.",
+        "no_lights": "Choose at least one light."
+      },
+      "abort": {
+        "reconfigure_successful": "The period was changed."
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Daylight Lighting",
+        "description": "Periods are changed on the page of the integration itself.",
+        "menu_options": {
+          "night": "Night mode",
+          "manual": "Manual changes",
+          "lumens": "Match bulbs"
+        }
+      },
+      "night": {
+        "title": "Night mode",
+        "description": "One fixed setting for all lights during the night. It ends by itself at the end time.",
+        "data": {
+          "night_mode": "When to use night mode",
+          "night_start": "Start time",
+          "night_end": "End time",
+          "night_brightness": "Brightness",
+          "night_kelvin": "Color temperature",
+          "night_triggers": "Bedside button"
+        },
+        "data_description": {
+          "night_start": "Night mode can only be active between the start and end time.",
+          "night_triggers": "Optional. Using any of these switches night mode on. You can also switch it on from your own automation."
+        }
+      },
+      "lumens": {
+        "title": "Match bulbs",
+        "description": "Optional. Fill in the maximum lumens of your lights, and brighter ones are dimmed to match the lowest number. Lights you leave empty are not matched.",
+        "data": {
+          "dimming_curve": "Dimming curve"
+        },
+        "data_description": {
+          "dimming_curve": "Lower this if the brighter bulbs still look too bright, raise it if they look too dim."
+        }
+      },
+      "manual": {
+        "title": "Manual changes",
+        "description": "What happens when you change a light yourself while it is on.",
+        "data": {
+          "keep_manual": "Leave lights alone after a manual change",
+          "reset_time": "Back to automatic at",
+          "brightness_margin": "Ignore brightness differences up to",
+          "kelvin_margin": "Ignore color temperature differences up to"
+        },
+        "data_description": {
+          "brightness_margin": "Raise the margins if lights are marked as manual while nobody touched them."
+        }
+      }
+    }
+  },
+  "selector": {
+    "night_mode": {
+      "options": {
+        "signal": "Only after I press a button or switch it on",
+        "always": "Every night",
+        "off": "Never"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "reset_manual": {
+        "name": "Reset manual changes"
+      }
+    },
+    "sensor": {
+      "current_period": {
+        "name": "Current period"
+      },
+      "manual_lights": {
+        "name": "Manual lights",
+        "unit_of_measurement": "lights"
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Automatic adjustment"
+      },
+      "night_mode": {
+        "name": "Night mode"
+      }
+    }
+  }
+}

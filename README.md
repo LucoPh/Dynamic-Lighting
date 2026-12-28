@@ -1,0 +1,67 @@
+# Daylight Lighting for Home Assistant
+
+Changes the brightness and color temperature of your lights through the day, in
+periods you choose. Needs Home Assistant 2025.8 or newer.
+
+## Install
+
+With [HACS](https://hacs.xyz):
+
+1. In HACS, open the menu with the three dots and choose **Custom repositories**.
+2. Paste `https://github.com/LucoPh/Dynamic-Lighting`, choose the type
+   **Integration** and add it.
+3. Search for **Daylight Lighting** in HACS and download it.
+4. Restart Home Assistant.
+5. Go to **Settings > Devices & services > Add integration** and choose
+   **Daylight Lighting**.
+
+Without HACS: copy the folder `custom_components/daylight_lighting` to
+`/config/custom_components/daylight_lighting`, then continue at step 4.
+
+Nothing has to be added to `configuration.yaml`.
+
+## Change it later
+
+Open **Settings > Devices & services > Daylight Lighting**.
+
+- **Add period** adds a period. Use the menu or gear next to a period to change
+  or delete it.
+- The gear of the integration itself opens night mode, manual changes and
+  matching bulbs.
+
+## How it works
+
+- **Periods.** During a period, its lights move from the start values to the end
+  values. Afterwards they keep the end values until their next period starts.
+  If periods overlap, the one that started last wins. The same start and end time
+  means the lights go to the end values straight away.
+- **Lights that are off stay off.** They get the right setting when switched on.
+- **Night mode** is one fixed setting between two times, either every night or
+  only after you press a button. It ends by itself at the end time.
+- **Manual changes.** A light you change while it is on is left alone until the
+  time you set, until you press *Reset manual changes*, or until night mode is
+  started with the button.
+- **Matching bulbs.** Fill in the lumens of your lights and the brighter ones are
+  dimmed to match the lowest number.
+
+## Entities
+
+| Entity | Use |
+|---|---|
+| `switch.daylight_lighting_automatic_adjustment` | Pause and resume everything |
+| `switch.daylight_lighting_night_mode` | Start or end night mode (only with "after I press a button") |
+| `button.daylight_lighting_reset_manual_changes` | Hand manual lights back |
+| `sensor.daylight_lighting_current_period` | Active period, with the setting of each light |
+| `sensor.daylight_lighting_manual_lights` | Lights you changed by hand |
+
+## Remove
+
+Delete the integration in **Settings > Devices & services**, remove it in HACS (or
+delete the folder) and restart Home Assistant.
+
+## Development
+
+```
+pip install -r requirements_test.txt
+pytest
+```

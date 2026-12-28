@@ -1,0 +1,13 @@
+{
+  "entity": {
+    "button": { "reset_manual": { "default": "mdi:restore" } },
+    "sensor": {
+      "current_period": { "default": "mdi:sun-clock" },
+      "manual_lights": { "default": "mdi:hand-back-right" }
+    },
+    "switch": {
+      "enabled": { "default": "mdi:theme-light-dark" },
+      "night_mode": { "default": "mdi:weather-night" }
+    }
+  }
+}
