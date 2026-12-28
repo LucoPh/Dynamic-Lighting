@@ -1,11 +1,11 @@
-"""Daylight Lighting: change brightness and color temperature through the day."""
+"""Dynamic Lighting: change brightness and color temperature through the day."""
 
 from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
-from .const import PLATFORMS
+from .const import NAME, OLD_NAME, PLATFORMS
 from .controller import DaylightController
 
 type DaylightConfigEntry = ConfigEntry[DaylightController]
@@ -13,6 +13,8 @@ type DaylightConfigEntry = ConfigEntry[DaylightController]
 
 async def async_setup_entry(hass: HomeAssistant, entry: DaylightConfigEntry) -> bool:
     """Set up from the settings."""
+    if entry.title == OLD_NAME:
+        hass.config_entries.async_update_entry(entry, title=NAME)
     controller = DaylightController(hass, entry)
     entry.runtime_data = controller
     await controller.async_start()

@@ -1,4 +1,4 @@
-# Daylight Lighting for Home Assistant
+# Dynamic Lighting for Home Assistant
 
 Changes the brightness and color temperature of your lights through the day, in
 periods you choose. Needs Home Assistant 2025.8 or newer.
@@ -10,10 +10,10 @@ With [HACS](https://hacs.xyz):
 1. In HACS, open the menu with the three dots and choose **Custom repositories**.
 2. Paste `https://github.com/LucoPh/Dynamic-Lighting`, choose the type
    **Integration** and add it.
-3. Search for **Daylight Lighting** in HACS and download it.
+3. Search for **Dynamic Lighting** in HACS and download it.
 4. Restart Home Assistant.
 5. Go to **Settings > Devices & services > Add integration** and choose
-   **Daylight Lighting**.
+   **Dynamic Lighting**.
 
 Without HACS: copy the folder `custom_components/daylight_lighting` to
 `/config/custom_components/daylight_lighting`, then continue at step 4.
@@ -22,7 +22,7 @@ Nothing has to be added to `configuration.yaml`.
 
 ## Change it later
 
-Open **Settings > Devices & services > Daylight Lighting**.
+Open **Settings > Devices & services > Dynamic Lighting**.
 
 - **Add period** adds a period. The gear next to a period changes the period, or the
   values of individual lights in it. Its menu deletes it.
@@ -53,11 +53,15 @@ Open **Settings > Devices & services > Daylight Lighting**.
 
 | Entity | Use |
 |---|---|
-| `switch.daylight_lighting_automatic_adjustment` | Pause and resume everything |
-| `switch.daylight_lighting_night_mode` | Start or end night mode (only with "after I press a button") |
-| `button.daylight_lighting_reset_manual_changes` | Hand manual lights back |
-| `sensor.daylight_lighting_current_period` | Active period, with the setting of each light |
-| `sensor.daylight_lighting_manual_lights` | Lights you changed by hand |
+| `switch.dynamic_lighting_automatic_adjustment` | Pause and resume everything |
+| `switch.dynamic_lighting_night_mode` | Start or end night mode (only with "after I press a button") |
+| `button.dynamic_lighting_reset_manual_changes` | Hand manual lights back |
+| `sensor.dynamic_lighting_current_period` | Active period, with the setting of each light |
+| `sensor.dynamic_lighting_manual_lights` | Lights you changed by hand |
+
+This integration was called Daylight Lighting before version 1.5. If you set it up
+back then, its entities still start with `daylight_lighting`. The folder is also still
+called `daylight_lighting`, so that existing settings keep working.
 
 ## Remove
 

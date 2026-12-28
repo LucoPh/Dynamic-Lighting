@@ -147,7 +147,7 @@
       "incomplete": "Fill in a name, a start time and an end time for every period you use."
     },
     "abort": {
-      "single_instance_allowed": "Daylight Lighting is already set up. Change it from its own page."
+      "single_instance_allowed": "Dynamic Lighting is already set up. Change it from its own page."
     }
   },
   "config_subentries": {
@@ -227,7 +227,7 @@
   "options": {
     "step": {
       "init": {
-        "title": "Daylight Lighting",
+        "title": "Dynamic Lighting",
         "description": "Periods are changed on the page of the integration itself.\n\n{status}",
         "menu_options": {
           "night": "Night mode",

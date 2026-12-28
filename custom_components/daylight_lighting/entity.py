@@ -6,7 +6,7 @@ from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
-from .const import DOMAIN
+from .const import DOMAIN, NAME
 from .controller import DaylightController
 
 
@@ -23,7 +23,7 @@ class DaylightEntity(Entity):
         self._attr_unique_id = f"{controller.entry.entry_id}_{key}"
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, controller.entry.entry_id)},
-            name="Daylight Lighting",
+            name=NAME,
             entry_type=DeviceEntryType.SERVICE,
         )
 

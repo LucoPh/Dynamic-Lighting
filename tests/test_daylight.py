@@ -10,8 +10,8 @@ from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
 D = "daylight_lighting"
 A, B, C, X = "light.a", "light.b", "light.c", "light.white"
-SW, NS = "switch.daylight_lighting_automatic_adjustment", "switch.daylight_lighting_night_mode"
-MAN, CUR, RST = "sensor.daylight_lighting_manual_lights", "sensor.daylight_lighting_current_period", "button.daylight_lighting_reset_manual_changes"
+SW, NS = "switch.dynamic_lighting_automatic_adjustment", "switch.dynamic_lighting_night_mode"
+MAN, CUR, RST = "sensor.dynamic_lighting_manual_lights", "sensor.dynamic_lighting_current_period", "button.dynamic_lighting_reset_manual_changes"
 
 class Env:
     def __init__(s, hass, freezer): s.h, s.f, s.calls = hass, freezer, []
@@ -349,3 +349,15 @@ async def test_back_in_settings(hass, env):
     r = await sf.async_configure(fid, {"next_step_id": "period"}); r = await sf.async_configure(fid, _sug(r) | {"name": "Late"}); await hass.async_block_till_done()
     assert r["step_id"] == "reconfigure" and r["description_placeholders"]["name"] == "Late"
     r = await sf.async_configure(fid, {"next_step_id": "done"}); assert r["reason"] == "done"
+
+async def test_renamed(hass, env):
+    """Settings and entities from before the new name keep working."""
+    from homeassistant.helpers import device_registry as dr, entity_registry as er
+    entry = await install(hass); assert entry.title == "Dynamic Lighting"; env.take()
+    subs = {k: v.data for k, v in entry.subentries.items()}
+    reg = er.async_get(hass); reg.async_update_entity(NS, new_entity_id="switch.daylight_lighting_night_mode")
+    hass.config_entries.async_update_entry(entry, title="Daylight Lighting"); await hass.async_block_till_done()
+    assert entry.title == "Dynamic Lighting" and entry.state is config_entries.ConfigEntryState.LOADED
+    assert {k: v.data for k, v in entry.subentries.items()} == subs
+    assert hass.states.get("switch.daylight_lighting_night_mode").state == "off" and hass.states.get(NS) is None
+    assert [d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)] == ["Dynamic Lighting"]

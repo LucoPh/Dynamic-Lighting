@@ -1,6 +1,6 @@
 {
   "domain": "daylight_lighting",
-  "name": "Daylight Lighting",
+  "name": "Dynamic Lighting",
   "codeowners": ["@LucoPh"],
   "config_flow": true,
   "documentation": "https://github.com/LucoPh/Dynamic-Lighting",
@@ -9,5 +9,5 @@
   "issue_tracker": "https://github.com/LucoPh/Dynamic-Lighting/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "1.4.0"
+  "version": "1.5.0"
 }

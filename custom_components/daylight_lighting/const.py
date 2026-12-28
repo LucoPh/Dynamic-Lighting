@@ -1,8 +1,12 @@
-"""Constants for Daylight Lighting."""
+"""Constants for Dynamic Lighting."""
 
 from homeassistant.const import Platform
 
+# The name was changed after the first versions. The domain stays the same, because
+# changing it would mean that everyone has to set up the integration again.
 DOMAIN = "daylight_lighting"
+NAME = "Dynamic Lighting"
+OLD_NAME = "Daylight Lighting"
 PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 
 SUBENTRY_PERIOD = "period"

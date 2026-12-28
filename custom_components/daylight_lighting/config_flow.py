@@ -1,4 +1,4 @@
-"""Forms for setting up and changing Daylight Lighting."""
+"""Forms for setting up and changing Dynamic Lighting."""
 
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant.config_entries import (
     SOURCE_USER,
     ConfigEntry,
@@ -49,6 +48,7 @@ from .const import (
     CONF_USE,
     DEFAULT_OPTIONS,
     DOMAIN,
+    NAME,
     NIGHT_ALWAYS,
     NIGHT_OFF,
     NIGHT_SIGNAL,
@@ -611,7 +611,7 @@ class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAI
 
     def _create(self, lumens: dict[str, Any]) -> ConfigFlowResult:
         return self.async_create_entry(
-            title="Daylight Lighting",
+            title=NAME,
             data={},
             options={
                 **DEFAULT_OPTIONS,
