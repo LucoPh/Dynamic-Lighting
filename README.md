@@ -5,6 +5,11 @@
 Changes the brightness and color temperature of your lights through the day, in
 periods you choose. Needs Home Assistant 2025.8 or newer.
 
+![The window of a light with the Auto button: following the schedule, changed by hand, and a group with one of two lights changed by hand](images/light-window.png)
+
+Tap a light to see if it follows the schedule. **Auto** hands it back after you changed
+it yourself, also for a whole room or group.
+
 ## Install
 
 With [HACS](https://hacs.xyz):

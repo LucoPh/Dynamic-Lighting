@@ -193,6 +193,13 @@ class DynamicController:
             self._last_reset = dt_util.parse_datetime(data["last_reset"]) or (
                 self._last_reset
             )
+            # Not in older versions
+            self._allowed = set(data.get("allowed", [])) & self._prepare
+            self._prepared = {
+                light: Target(**target)
+                for light, target in data.get("prepared", {}).items()
+                if light in self._prepare
+            }
             if data["night_since"]:
                 self.night_since = dt_util.parse_datetime(data["night_since"])
         if not self.options[CONF_KEEP_MANUAL]:
@@ -247,6 +254,8 @@ class DynamicController:
             "enabled": self.enabled,
             "manual": sorted(self.manual),
             "sent": {light: vars(sent) for light, sent in self._sent.items()},
+            "allowed": sorted(self._allowed),
+            "prepared": {light: vars(x) for light, x in self._prepared.items()},
             "last_reset": self._last_reset.isoformat(),
             "night_since": self.night_since.isoformat() if self.night_since else None,
         }
@@ -363,8 +372,10 @@ class DynamicController:
             if (target := self.target(light, now)) is None:
                 continue
             if prepare:
-                if light not in self._prepare_timers and (
-                    force or self._worth_preparing(light, target)
+                # Never repeat what a light already has: with many lights, that
+                # would keep the Zigbee network busy after every restart
+                if light not in self._prepare_timers and self._worth_preparing(
+                    light, target
                 ):
                     calls.append(self._async_prepare(light, target))
                 continue
@@ -443,7 +454,8 @@ class DynamicController:
     @callback
     def _prepare_later(self, light: str) -> None:
         """Prepare a light that was just switched off."""
-        self._cancel_prepare(light)
+        if cancel := self._prepare_timers.pop(light, None):
+            cancel()
 
         async def prepare(_now: datetime) -> None:
             self._prepare_timers.pop(light, None)
@@ -480,10 +492,13 @@ class DynamicController:
             self._cancel_check(light)
             if light in self._prepare:
                 if new is None or new.state != STATE_OFF:
-                    # No power: it may have forgotten that it accepts changes
-                    self._cancel_prepare(light)
-                    self._allowed.discard(light)
+                    if old is not None and old.state in (STATE_ON, STATE_OFF):
+                        # No power: it may have forgotten that it accepts changes
+                        self._cancel_prepare(light)
+                        self._allowed.discard(light)
                 elif old is None or old.state != STATE_OFF:
+                    if old is not None and old.state == STATE_ON:
+                        self._prepared.pop(light, None)
                     self._prepare_later(light)
             return
         self._cancel_prepare(light)

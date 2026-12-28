@@ -531,7 +531,7 @@ async def test_prepare_all(hass, env, z2m):
     assert {t for t, p in z2m.take() if "state" in p} == {"zigbee2mqtt/My lamp/set", "zigbee2mqtt/My spot/set"}
     r = await go("prepare"); assert r["description_placeholders"] == {"current": "All lights"}
     r = await go("prepare_choose"); assert _sug(r)["prepare"] == [L_, S_]
-    r = await o.async_configure(fid, {"prepare": [S_]}); await hass.async_block_till_done(); assert {t for t, p in z2m.take()} == {"zigbee2mqtt/My spot/set"}
+    r = await o.async_configure(fid, {"prepare": [S_]}); await hass.async_block_till_done(); assert z2m.take() == []  # it was ready already
     r = await go("prepare"); assert r["description_placeholders"] == {"current": "1 chosen"}
     await go("prepare_off"); await e.at(28, "20:00"); assert z2m.take() == [] and entry.options["prepare"] == []
 
@@ -628,3 +628,22 @@ async def test_zigbee2mqtt_group(hass, env, z2m):
     z2m.state("lamp", state="ON", brightness=254, color_temp=222, color_mode="color_temp"); await hass.async_block_till_done()
     assert {t for t, _ in z2m.take()} == {"zigbee2mqtt/My lamp/set"}
     await hass.services.async_call(D, "reset_manual", {"lights": [G]}, blocking=True)
+
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_restart_does_not_repeat(hass, env, z2m):
+    """After a restart, lights that are off are left alone if nothing changed."""
+    e = env; entry = await install(hass)
+    for s in list(entry.subentries.values()): hass.config_entries.async_update_subentry(entry, s, data={**s.data, "lights": [L_, S_]})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "prepare_all": True}); await hass.async_block_till_done(); assert len(z2m.take()) == 4
+    # saving a setting that does not change these lights
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "kelvin_margin": 150}); await hass.async_block_till_done(); assert z2m.take() == []
+    # a restart: lights are first unavailable or unknown, and then off again
+    await hass.config_entries.async_unload(entry.entry_id); off = hass.states.get(L_).attributes
+    hass.states.async_set(L_, "unavailable", off); await hass.config_entries.async_setup(entry.entry_id); await hass.async_block_till_done()
+    hass.states.async_set(L_, "unknown", off); await hass.async_block_till_done(); hass.states.async_set(L_, "off", off); await e.plus(6); assert z2m.take() == []
+    # but it was down until the evening
+    await hass.config_entries.async_unload(entry.entry_id); await e.at(28, "22:30"); await hass.config_entries.async_setup(entry.entry_id); await hass.async_block_till_done()
+    assert sorted(z2m.take(), key=str) == [("zigbee2mqtt/My lamp/set", {"state": None, "brightness": 76, "color_temp": 454}), ("zigbee2mqtt/My spot/set", {"state": None, "brightness": 76})]
+    # switched on and off by hand, then reset: prepared again, because the light itself changed
+    z2m.state("lamp", state="ON", brightness=20, color_temp=300, color_mode="color_temp"); await hass.async_block_till_done(); await e.plus(1); z2m.state("lamp", state="OFF"); await hass.async_block_till_done(); z2m.take()
+    await e.plus(6); assert [p["state"] for t, p in z2m.take()] == [None]
