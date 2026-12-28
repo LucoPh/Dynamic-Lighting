@@ -26,6 +26,8 @@ Open **Settings > Devices & services > Daylight Lighting**.
 
 - **Add period** adds a period. The gear next to a period changes the period, or the
   values of individual lights in it. Its menu deletes it.
+- Every screen saves on its own and returns to the menu, so you can change several
+  things in a row. To leave a screen without saving, turn on **Go back**.
 - The gear of the integration itself opens night mode, manual changes and
   matching bulbs.
 

@@ -266,9 +266,7 @@ class DaylightController:
                 kelvin = min(max(kelvin, low), high)
             elif not color_supported(modes):
                 kelvin = None
-        return Target(
-            max(1, round(brightness * scale)), kelvin, source, final
-        )
+        return Target(max(1, round(brightness * scale)), kelvin, source, final)
 
     # Adjusting
 

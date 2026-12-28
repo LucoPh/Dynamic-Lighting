@@ -69,10 +69,10 @@ async def install(hass, night=None, lumens=None):
         fields = {str(k) for k in r["data_schema"].schema}
         v = sug(r)
         if night["mode"] == "signal":
-            assert fields == {"night_brightness", "night_kelvin", "night_triggers"} and r["description_placeholders"] == {"day_start": "06:00"}
+            assert fields == {"night_brightness", "night_kelvin", "night_triggers", "go_back"} and r["description_placeholders"] == {"day_start": "06:00"}
             v |= {"night_triggers": ["event.bed"]}
         else:
-            assert fields == {"night_start", "night_end", "night_brightness", "night_kelvin"} and v["night_end"] == "06:00:00"
+            assert fields == {"night_start", "night_end", "night_brightness", "night_kelvin", "go_back"} and v["night_end"] == "06:00:00"
         r = await fl.async_configure(r["flow_id"], v | {k: x for k, x in night.items() if k != "mode"})
     assert r["type"] is F.MENU and r["step_id"] == "match"
     if lumens is None: r = await fl.async_configure(r["flow_id"], {"next_step_id": "finish"})
@@ -181,7 +181,7 @@ async def test_edit(hass, env):
     r = await sf.async_init((entry.entry_id, "period"), context={"source": "reconfigure", "subentry_id": sid}); assert r["type"] is F.MENU
     r = await sf.async_configure(r["flow_id"], {"next_step_id": "period"}); assert r["step_id"] == "period"
     r = await sf.async_configure(r["flow_id"], {"name": "Lunch2", "lights": [B], "start": "11:00:00", "end": "13:00:00", "brightness_start": 20, "brightness_end": 40, "kelvin_start": 3000, "kelvin_end": 4000})
-    assert r["reason"] == "reconfigure_successful"; await hass.async_block_till_done()
+    assert r["type"] is F.MENU and r["description_placeholders"]["status"]; await hass.async_block_till_done()
     assert (B, 30, 3500, 10) in (c := e.take()) and (C, 100, 4500, 10) in c
     hass.config_entries.async_remove_subentry(entry, sid); await hass.async_block_till_done()
     assert (B, 100, 4500, 10) in e.take()
@@ -193,8 +193,11 @@ async def test_edit(hass, env):
         for p in path:
             assert r["type"] is F.MENU; r = await o.async_configure(r["flow_id"], {"next_step_id": p})
         if inp: assert r["type"] is F.FORM; r = await o.async_configure(r["flow_id"], inp)
-        assert r["type"] is F.CREATE_ENTRY, r
         await hass.async_block_till_done()
+        assert r["type"] is F.MENU and r["step_id"] == "init" and r["description_placeholders"]["status"], r
+        r = await o.async_configure(r["flow_id"], {"next_step_id": "done"}); assert r["type"] is F.CREATE_ENTRY
+        await hass.async_block_till_done()
+    assert "go_back" not in entry.options
     assert entry.options["night_mode"] == "off" and entry.options["night_start"] == "23:00:00" and entry.options["keep_manual"] is False and entry.options["reset_time"] == "05:00:00"
     assert (B, 50, 4500, 10) in e.take() and entry.options["night_brightness"] == 5
     await e.plus(20); e.put(A, b=40); await e.plus(5); assert e.manual() == []
@@ -218,7 +221,7 @@ def _v(b0, b1, k0, k1): return {"brightness_start": b0, "brightness_end": b1, "k
 N = {"brightness_start": "Brightness at the start", "brightness_end": "Brightness at the end", "kelvin_start": "Color temperature at the start", "kelvin_end": "Color temperature at the end"}
 def _shown(r):
     """Default values and collapsed state per light, as the form shows them."""
-    return {str(k): ({str(f): f.default() for f in s.schema.schema}, s.options["collapsed"]) for k, s in r["data_schema"].schema.items()}
+    return {str(k): ({str(f): f.default() for f in s.schema.schema}, s.options["collapsed"]) for k, s in r["data_schema"].schema.items() if str(k) != "go_back"}
 def _lv(*v): return {N[k]: x for k, x in _v(*v).items()}
 
 async def test_individual_lights_later(hass, env):
@@ -232,7 +235,7 @@ async def test_individual_lights_later(hass, env):
     r = await opened(); shown = _shown(r); shared = _lv(100, 30, 4500, 2200)
     assert list(shown) == ["A (light.a)", "B (light.b)", "C (light.c)", "WHITE (light.white)"] and all(x == (shared, True) for x in shown.values())
     r = await sf.async_configure(r["flow_id"], {k: x[0] for k, x in shown.items()} | {"A (light.a)": _lv(50, 10, 3000, 2400), "C (light.c)": _lv(80, 80, 4000, 4000)})
-    assert r["reason"] == "reconfigure_successful"; await hass.async_block_till_done()
+    assert r["type"] is F.MENU and r["description_placeholders"]["status"]; await hass.async_block_till_done()
     assert set(entry.subentries[sid].data["individual"]) == {A, C}
     await e.plus(20); e.take()
     await e.at(28, "20:00"); assert sorted(e.take()) == [(A, 30, 2700, 10), (B, 65, 3350, 10), (C, 80, 4000, 10), (X, 65, None, 10)]
@@ -269,3 +272,64 @@ async def test_individual_lights_in_setup(hass, env):
     r = await sf.async_configure(r["flow_id"], base | {"name": "Lunch", "customize_lights": True, "start": "11:00:00", "end": "13:00:00"})
     r = await sf.async_configure(r["flow_id"], {"A (light.a)": _lv(20, 40, 3000, 3000), "B (light.b)": _lv(100, 100, 4500, 4500)}); assert r["type"] is F.CREATE_ENTRY
     await hass.async_block_till_done(); assert (A, 30, 3000, 10) in e.take()
+
+def _sug(r): return {str(k): k.description["suggested_value"] for k in r["data_schema"].schema if k.description and "suggested_value" in k.description}
+
+async def test_back_in_setup(hass, env):
+    fl = hass.config_entries.flow
+    r = await fl.async_init(D, context={"source": "user"}); fid = r["flow_id"]
+    async def go(x): return await fl.async_configure(fid, x)
+    async def menu(x): return await go({"next_step_id": x})
+    assert "go_back" not in {str(k) for k in r["data_schema"].schema}
+    base = {"start": "06:00:00", "end": "18:00:00"} | _v(100, 100, 4500, 4500)
+    r = await go(base | {"name": "Day", "lights": [A, B], "customize_lights": True, "add_another": True})
+    # from the lights back to the period, and on again: nothing is lost
+    r = await go({"A (light.a)": _lv(20, 20, 3000, 3000), "B (light.b)": _lv(100, 100, 4500, 4500), "go_back": True})
+    v = _sug(r); assert r["step_id"] == "period" and v["name"] == "Day" and v["customize_lights"] and v["add_another"]
+    r = await go({k: x for k, x in v.items() if k != "individual"}); assert _shown_lights(r)["A (light.a)"] == (_lv(20, 20, 3000, 3000), False)
+    r = await go({"A (light.a)": _lv(20, 20, 3000, 3000), "B (light.b)": _lv(100, 100, 4500, 4500)}); v2 = _sug(r); assert v2["name"] == "Evening"
+    # from the second period to the first
+    r = await go(v2 | {"go_back": True}); assert _sug(r)["name"] == "Day" and _sug(r)["customize_lights"] and r["description_placeholders"]["added"] == "-"
+    r = await go(v); r = await go({"A (light.a)": _lv(20, 20, 3000, 3000), "B (light.b)": _lv(100, 100, 4500, 4500)})
+    r = await go(v2 | {"add_another": True}); v3 = _sug(r); assert v3["name"] == "Period 3" and r["description_placeholders"]["added"] == "Day, Evening"
+    r = await go(v3 | {"go_back": True}); assert _sug(r)["name"] == "Evening" and _sug(r)["add_another"]
+    r = await go(v2); assert r["step_id"] == "night"
+    r = await menu("last_period"); assert _sug(r)["name"] == "Evening" and not _sug(r)["add_another"]
+    r = await go(v2); r = await menu("night_always")
+    r = await go({"night_start": "23:00:00", "night_end": "07:00:00", "night_brightness": 7, "night_kelvin": 2000, "go_back": True}); assert r["step_id"] == "night"
+    r = await menu("night_always"); r = await go({"night_start": "23:00:00", "night_end": "07:00:00", "night_brightness": 7, "night_kelvin": 2000}); assert r["step_id"] == "match"
+    r = await menu("night"); r = await menu("night_always"); assert _sug(r)["night_brightness"] == 7
+    r = await go({"night_start": "23:00:00", "night_end": "07:00:00", "night_brightness": 8, "night_kelvin": 2000})
+    r = await menu("lumens"); r = await go({"dimming_curve": 2, "go_back": True}); assert r["step_id"] == "match"
+    r = await menu("finish"); entry = r["result"]; await hass.async_block_till_done()
+    assert [(s.title, sorted(s.data.get("individual", {}))) for s in entry.subentries.values()] == [("Day", [A]), ("Evening", [])]
+    assert entry.options["night_brightness"] == 8 and entry.options["night_mode"] == "always" and "go_back" not in entry.options
+    assert all("go_back" not in s.data and "customize_lights" not in s.data for s in entry.subentries.values())
+
+def _shown_lights(r):
+    return {str(k): ({str(f): f.default() for f in s.schema.schema}, s.options["collapsed"]) for k, s in r["data_schema"].schema.items() if str(k) != "go_back"}
+
+async def test_back_in_settings(hass, env):
+    entry = await install(hass); o = hass.config_entries.options; before = dict(entry.options)
+    r = await o.async_init(entry.entry_id); fid = r["flow_id"]; assert not r["description_placeholders"]["status"]
+    for menu, form, inp in (("night", "night_signal", {"night_brightness": 50, "night_kelvin": 3000}), ("manual", "manual_keep", {"reset_time": "01:00:00", "brightness_margin": 9, "kelvin_margin": 500})):
+        r = await o.async_configure(fid, {"next_step_id": menu}); r = await o.async_configure(fid, {"next_step_id": form})
+        r = await o.async_configure(fid, inp | {"go_back": True}); assert r["step_id"] == menu
+        r = await o.async_configure(fid, {"next_step_id": "init"}); assert r["step_id"] == "init"
+    r = await o.async_configure(fid, {"next_step_id": "lumens"}); r = await o.async_configure(fid, {"dimming_curve": 3, "go_back": True}); assert r["step_id"] == "init"
+    assert dict(entry.options) == before
+    # two changes in one go
+    for m, f in (("night", "night_off"), ("manual", "manual_ignore")):
+        await o.async_configure(fid, {"next_step_id": m}); r = await o.async_configure(fid, {"next_step_id": f}); assert r["step_id"] == "init"; await hass.async_block_till_done()
+    assert entry.options["night_mode"] == "off" and not entry.options["keep_manual"] and entry.state is config_entries.ConfigEntryState.LOADED
+    # period
+    sf = hass.config_entries.subentries; sub = list(entry.subentries.values())[1]
+    r = await sf.async_init((entry.entry_id, "period"), context={"source": "reconfigure", "subentry_id": sub.subentry_id}); fid = r["flow_id"]
+    r = await sf.async_configure(fid, {"next_step_id": "period"})
+    r = await sf.async_configure(fid, _sug(r) | {"name": "X", "go_back": True}); assert r["step_id"] == "reconfigure"
+    r = await sf.async_configure(fid, {"next_step_id": "lights"}); keep = {k: x[0] for k, x in _shown_lights(r).items()}
+    r = await sf.async_configure(fid, dict.fromkeys(keep, _lv(1, 1, 2000, 2000)) | {"go_back": True}); assert r["step_id"] == "reconfigure"
+    assert entry.subentries[sub.subentry_id].title == "Evening" and entry.subentries[sub.subentry_id].data == sub.data
+    r = await sf.async_configure(fid, {"next_step_id": "period"}); r = await sf.async_configure(fid, _sug(r) | {"name": "Late"}); await hass.async_block_till_done()
+    assert r["step_id"] == "reconfigure" and r["description_placeholders"]["name"] == "Late"
+    r = await sf.async_configure(fid, {"next_step_id": "done"}); assert r["reason"] == "done"
