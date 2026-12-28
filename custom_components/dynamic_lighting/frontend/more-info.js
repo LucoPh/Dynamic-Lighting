@@ -34,19 +34,28 @@ const STYLE = `
 
 const getHass = () => document.querySelector("home-assistant")?.hass;
 
-/** The switch of Dynamic Lighting that belongs to a light. */
-const findSwitch = (hass, light) =>
-  Object.values(hass.states).find(
+/** The switches of Dynamic Lighting for a light, or for the lights in a group. */
+const findSwitches = (hass, light) =>
+  Object.values(hass.states).filter(
     (state) =>
       state.entity_id.startsWith("switch.") &&
-      state.attributes.light === light &&
+      (state.attributes.light === light ||
+        state.attributes.groups?.includes(light)) &&
+      state.state !== "unavailable" &&
       hass.entities?.[state.entity_id]?.platform === "dynamic_lighting"
   );
 
-const describe = (state) => {
-  const { period, until, paused } = state.attributes;
+const describe = (states) => {
+  const { period, until, paused } = states[0].attributes;
   if (paused) return "Automatic adjustment is paused";
-  if (state.state === "on") return period ? `Automatic: ${period}` : "Automatic";
+  const manual = states.filter((state) => state.state !== "on").length;
+  if (!manual) {
+    const same = states.every((state) => state.attributes.period === period);
+    return period && same ? `Automatic: ${period}` : "Automatic";
+  }
+  if (manual < states.length) {
+    return `${manual} of ${states.length} lights changed by hand`;
+  }
   return until ? `Changed by hand, until ${until}` : "Changed by hand";
 };
 
@@ -64,10 +73,13 @@ const create = (root) => {
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     const hass = getHass();
-    const entityId = button.dataset.entity;
-    const isOn = hass?.states[entityId]?.state === "on";
-    hass?.callService("switch", isOn ? "turn_off" : "turn_on", {
-      entity_id: entityId,
+    const states = hass ? findSwitches(hass, button.dataset.light) : [];
+    // In a group, the first tap makes all lights automatic if one is not
+    const manual = states.filter((state) => state.state !== "on");
+    const targets = manual.length ? manual : states;
+    if (!targets.length) return;
+    hass.callService("switch", manual.length ? "turn_on" : "turn_off", {
+      entity_id: targets.map((state) => state.entity_id),
     });
   });
   root.append(style);
@@ -79,10 +91,10 @@ const refresh = (element) => {
   const hass = getHass();
   const light = element.stateObj?.entity_id;
   if (!root || !hass || !light) return;
-  const state = findSwitch(hass, light);
+  const states = findSwitches(hass, light);
   const group = root.querySelector("ha-icon-button-group");
   const parts = element.__dynamicLighting;
-  if (!state || state.state === "unavailable" || !group) {
+  if (!states.length || !group) {
     if (parts) [parts.detail, parts.separator, parts.button].forEach((x) => x.remove());
     return;
   }
@@ -94,14 +106,14 @@ const refresh = (element) => {
   const header = root.querySelector("ha-more-info-state-header");
   if (header && header.nextElementSibling !== detail) header.after(detail);
 
-  const text = describe(state);
+  const text = describe(states);
   if (detail.textContent !== text) detail.textContent = text;
-  const pressed = String(state.state === "on");
+  const pressed = String(states.every((state) => state.state === "on"));
   if (button.getAttribute("aria-pressed") !== pressed) {
     button.setAttribute("aria-pressed", pressed);
   }
   button.title = text;
-  button.dataset.entity = state.entity_id;
+  button.dataset.light = light;
 };
 
 const safely = (element) => {

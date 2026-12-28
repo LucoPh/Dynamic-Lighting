@@ -70,7 +70,8 @@ Open **Settings > Devices & services > Dynamic Lighting**.
 | `sensor.dynamic_lighting_manual_lights` | Lights you changed by hand |
 
 The window that opens when you tap a light also gets an **Auto** button. It does the
-same as the switch of that light. After an update, refresh the page to see it.
+same as the switch of that light. For a room or group it works on all lights in it
+that are in one of your periods. After an update, refresh the page to see it.
 
 The action `dynamic_lighting.reset_manual` resets the lights you give it, or all of
 them if you give none:

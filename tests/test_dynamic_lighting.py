@@ -603,3 +603,28 @@ async def test_button_in_light_window(hass, env, hass_client_no_auth):
     await env.at(28, "20:00"); assert at()["period"] == "Evening"
     await env.call("switch", "turn_on", NS); assert at()["period"] == "Night mode"
     await env.call("switch", "turn_off", SW); assert at()["paused"] is True
+
+# The MQTT client of the test kit leaves a timer running
+@pytest.mark.parametrize("expected_lingering_timers", [True])
+async def test_zigbee2mqtt_group(hass, env, z2m):
+    import json
+    from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+    G = "light.living"
+    async_fire_mqtt_message(hass, "homeassistant/light/1/light/config", json.dumps({"name": None, "schema": "json", "unique_id": "g", "command_topic": "zigbee2mqtt/Living/set", "state_topic": "zigbee2mqtt/Living", "brightness": True,
+        "supported_color_modes": ["color_temp"], "group": ["lamp", "spot"], "device": {"identifiers": ["g"], "name": "Living"}, "origin": {"name": "Zigbee2MQTT"}})); await hass.async_block_till_done()
+    assert hass.states.get(G)
+    # chosen in a form: replaced by its lights
+    entry = await install(hass); sf = hass.config_entries.subentries; subs = list(entry.subentries.values())
+    r = await sf.async_init((entry.entry_id, "period"), context={"source": "reconfigure", "subentry_id": subs[0].subentry_id}); r = await sf.async_configure(r["flow_id"], {"next_step_id": "period"})
+    await sf.async_configure(r["flow_id"], _sug(r) | {"lights": [G, A]}); await hass.async_block_till_done()
+    assert entry.subentries[subs[0].subentry_id].data["lights"] == [L_, S_, A]
+    # saved as one light by an older version, with its own values
+    hass.config_entries.async_update_subentry(entry, entry.subentries[subs[0].subentry_id], data={**subs[0].data, "lights": [G, A], "individual": {G: _v(40, 40, 3000, 3000)}})
+    hass.config_entries.async_update_subentry(entry, subs[1], data={**subs[1].data, "lights": [A]}); await hass.async_block_till_done()
+    c = entry.runtime_data; assert c.lights == [A, L_, S_]; t = c.target(L_, dt_util.now()); assert (t.brightness, t.kelvin) == (40, 3000)
+    def sw(n): return hass.states.get(f"switch.dynamic_lighting_{n}_automatic")
+    assert sw("living") is None and sw("lamp").attributes["groups"] == [G] and sw("spot").attributes["groups"] == [G] and sw("a").attributes["groups"] == []
+    # only lights that are on get a command, and the group itself never does
+    z2m.state("lamp", state="ON", brightness=254, color_temp=222, color_mode="color_temp"); await hass.async_block_till_done()
+    assert {t for t, _ in z2m.take()} == {"zigbee2mqtt/My lamp/set"}
+    await hass.services.async_call(D, "reset_manual", {"lights": [G]}, blocking=True)

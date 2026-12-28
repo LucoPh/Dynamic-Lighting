@@ -85,7 +85,7 @@ class NightSwitch(DynamicEntity, SwitchEntity):
 class LightSwitch(DynamicEntity, SwitchEntity):
     """On while a light follows the schedule, off after a change by hand."""
 
-    _unrecorded_attributes = frozenset({"light", "period", "until", "paused"})
+    _unrecorded_attributes = frozenset({"light", "groups", "period", "until", "paused"})
 
     def __init__(self, controller: DynamicController, light: str) -> None:
         """Initialize."""
@@ -109,6 +109,7 @@ class LightSwitch(DynamicEntity, SwitchEntity):
         name = period.name if period else None
         return {
             "light": self._light,
+            "groups": self.controller.groups.get(self._light, []),
             "period": "Night mode" if self.controller.night_active(now) else name,
             "until": self.controller.options[CONF_RESET_TIME][:5],
             "paused": not self.controller.enabled,

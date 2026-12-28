@@ -18,8 +18,8 @@ ORIGIN = "Zigbee2MQTT"
 
 
 @callback
-def async_find_topic(hass: HomeAssistant, light: str) -> str | None:
-    """Return where to send commands for a Zigbee2MQTT light, or None."""
+def async_zigbee2mqtt_config(hass: HomeAssistant, light: str) -> dict[str, Any] | None:
+    """Return what Zigbee2MQTT told Home Assistant about a light, or None."""
     entity = er.async_get(hass).async_get(light)
     if entity is None or entity.platform != MQTT or entity.device_id is None:
         return None
@@ -40,9 +40,17 @@ def async_find_topic(hass: HomeAssistant, light: str) -> str | None:
             return None
         origin = payload.get("origin") or payload.get("o") or {}
         name = origin.get("name") if isinstance(origin, dict) else None
-        if name == ORIGIN and payload.get("schema") == "json":
-            return payload.get("command_topic")
+        return payload if name == ORIGIN else None
     return None
+
+
+@callback
+def async_find_topic(hass: HomeAssistant, light: str) -> str | None:
+    """Return where to send commands for a Zigbee2MQTT light, or None."""
+    config = async_zigbee2mqtt_config(hass, light)
+    if config is None or config.get("schema") != "json":
+        return None
+    return config.get("command_topic")
 
 
 async def _async_publish(

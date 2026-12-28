@@ -92,6 +92,7 @@ from .const import (
     TRANSITION_RESET,
     TRANSITION_TURNED_ON,
 )
+from .lights import expand_period, groups_of_lights
 from .prepare import async_allow, async_find_topic, async_prepare
 from .schedule import Period, active_period, in_window, last_occurrence
 
@@ -140,7 +141,7 @@ class DynamicController:
         self.signal = f"{DOMAIN}_{entry.entry_id}"
         self.options: dict[str, Any] = {**DEFAULT_OPTIONS, **entry.options}
         self.periods = [
-            Period.from_data(subentry.title, subentry.data)
+            Period.from_data(subentry.title, expand_period(hass, subentry.data))
             for subentry in entry.subentries.values()
             if subentry.subentry_type == SUBENTRY_PERIOD
         ]
@@ -148,6 +149,8 @@ class DynamicController:
         lumens = self.options[CONF_LUMENS]
         self._lumens = {x: lumens[x] for x in self.lights if lumens.get(x)}
 
+        # The rooms and groups that each light is in, for the button in their window
+        self.groups = groups_of_lights(hass, self.lights)
         self.enabled = True
         self.night_since: datetime | None = None
         self.manual: set[str] = set()
@@ -235,6 +238,7 @@ class DynamicController:
         await self._store.async_remove()
 
     async def _async_started(self, _hass: HomeAssistant) -> None:
+        self.groups = groups_of_lights(self.hass, self.lights)
         await self.async_apply(force=True)
 
     @callback
@@ -308,6 +312,8 @@ class DynamicController:
     async def _async_tick(self, _now: datetime) -> None:
         """Take the next step, once a minute."""
         now = dt_util.now()
+        if now.minute % 10 == 0:
+            self.groups = groups_of_lights(self.hass, self.lights)
         if self._expire(now):
             self._updated()
         if now.timestamp() >= self._hold_until:
