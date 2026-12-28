@@ -21,9 +21,6 @@ CONF_CUSTOMIZE = "customize_lights"
 
 # Lights with their own values within a period
 CONF_INDIVIDUAL = "individual"
-CONF_LIGHT = "light"
-CONF_OWN_VALUES = "own_values"
-CONF_ANOTHER_LIGHT = "another_light"
 
 # Night mode
 CONF_NIGHT_MODE = "night_mode"
@@ -35,6 +32,8 @@ CONF_NIGHT_TRIGGERS = "night_triggers"
 NIGHT_OFF = "off"
 NIGHT_ALWAYS = "always"
 NIGHT_SIGNAL = "signal"
+# The button counts in the hours before the day starts, not during the day
+NIGHT_SIGNAL_HOURS = 12
 
 # Manual changes
 CONF_KEEP_MANUAL = "keep_manual"

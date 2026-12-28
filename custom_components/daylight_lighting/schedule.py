@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Any
@@ -50,6 +50,18 @@ def last_occurrence(now: datetime, at: str) -> datetime:
             now.date() - timedelta(days=1), parsed, tzinfo=now.tzinfo
         )
     return moment
+
+
+def clock(value: int) -> str:
+    """Return seconds since midnight as a time."""
+    value %= DAY
+    return f"{value // 3600:02}:{value // 60 % 60:02}:{value % 60:02}"
+
+
+def day_start(starts: Iterable[str]) -> str:
+    """Return when the day starts: the first period that starts in the morning."""
+    morning = [x for x in map(seconds, starts) if 3 * 3600 <= x < 12 * 3600]
+    return clock(min(morning, default=6 * 3600))
 
 
 @dataclass(frozen=True)

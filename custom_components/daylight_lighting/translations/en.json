@@ -22,22 +22,6 @@
           "kelvin_start": "Lower is warmer, higher is cooler."
         }
       },
-      "night": {
-        "title": "Night mode",
-        "description": "One fixed setting for all lights during the night. It ends by itself at the end time.",
-        "data": {
-          "night_mode": "When to use night mode",
-          "night_start": "Start time",
-          "night_end": "End time",
-          "night_brightness": "Brightness",
-          "night_kelvin": "Color temperature",
-          "night_triggers": "Bedside button"
-        },
-        "data_description": {
-          "night_start": "Night mode can only be active between the start and end time.",
-          "night_triggers": "Optional. Using any of these switches night mode on. You can also switch it on from your own automation."
-        }
-      },
       "lumens": {
         "title": "Match bulbs",
         "description": "Optional. Fill in the maximum lumens of your lights, and brighter ones are dimmed to match the lowest number. Lights you leave empty are not matched.",
@@ -48,27 +32,46 @@
           "dimming_curve": "Lower this if the brighter bulbs still look too bright, raise it if they look too dim."
         }
       },
-      "light": {
-        "title": "Choose a light",
-        "description": "Give a light its own brightness and color temperature in this period.\n\nLights with their own values: {individual}",
-        "data": {
-          "light": "Light"
+      "lights": {
+        "title": "Values for individual lights",
+        "description": "Open a light to give it its own values. Lights you leave as they are keep following the period.\n\nOwn values are exactly what the light gets, without matching by lumens."
+      },
+      "night": {
+        "title": "Night mode",
+        "description": "One fixed setting for all lights during the night.\n\nNow: {current}",
+        "menu_options": {
+          "night_signal": "Only after I press a button or switch it on",
+          "night_always": "Every night",
+          "night_off": "Never"
         }
       },
-      "light_values": {
-        "title": "Values for one light",
-        "description": "Values for **{light}** in this period.",
+      "night_always": {
+        "title": "Night mode every night",
         "data": {
-          "own_values": "Use own values for this light",
-          "brightness_start": "Brightness at the start",
-          "brightness_end": "Brightness at the end",
-          "kelvin_start": "Color temperature at the start",
-          "kelvin_end": "Color temperature at the end",
-          "another_light": "Set another light after this one"
+          "night_start": "Start time",
+          "night_end": "End time",
+          "night_brightness": "Brightness",
+          "night_kelvin": "Color temperature"
+        }
+      },
+      "night_signal": {
+        "title": "Night mode after a button",
+        "description": "Lasts until your day starts, at {day_start}. Pressing the button during the day, for example when you leave the house, does nothing.",
+        "data": {
+          "night_brightness": "Brightness",
+          "night_kelvin": "Color temperature",
+          "night_triggers": "Bedside button"
         },
         "data_description": {
-          "own_values": "Turn this off to let the light follow the period again.",
-          "brightness_start": "This is exactly what the light gets. Matching by lumens is not applied to it."
+          "night_triggers": "Optional. Using any of these switches night mode on. You can also switch it on from your own automation."
+        }
+      },
+      "match": {
+        "title": "Match bulbs",
+        "description": "Are some of your bulbs brighter than others? Fill in their lumens to give them all the same brightness. You can also do this later.",
+        "menu_options": {
+          "lumens": "Fill in lumens",
+          "finish": "Skip and finish"
         }
       }
     },
@@ -112,7 +115,7 @@
           "title": "Change period",
           "menu_options": {
             "period": "Period and shared values",
-            "light": "Values for individual lights"
+            "lights": "Values for individual lights"
           }
         },
         "period": {
@@ -134,28 +137,9 @@
             "kelvin_start": "Lower is warmer, higher is cooler."
           }
         },
-        "light": {
-          "title": "Choose a light",
-          "description": "Give a light its own brightness and color temperature in this period.\n\nLights with their own values: {individual}",
-          "data": {
-            "light": "Light"
-          }
-        },
-        "light_values": {
-          "title": "Values for one light",
-          "description": "Values for **{light}** in this period.",
-          "data": {
-            "own_values": "Use own values for this light",
-            "brightness_start": "Brightness at the start",
-            "brightness_end": "Brightness at the end",
-            "kelvin_start": "Color temperature at the start",
-            "kelvin_end": "Color temperature at the end",
-            "another_light": "Set another light after this one"
-          },
-          "data_description": {
-            "own_values": "Turn this off to let the light follow the period again.",
-            "brightness_start": "This is exactly what the light gets. Matching by lumens is not applied to it."
-          }
+        "lights": {
+          "title": "Values for individual lights",
+          "description": "Open a light to give it its own values. Lights you leave as they are keep following the period.\n\nOwn values are exactly what the light gets, without matching by lumens."
         }
       },
       "error": {
@@ -178,22 +162,6 @@
           "lumens": "Match bulbs"
         }
       },
-      "night": {
-        "title": "Night mode",
-        "description": "One fixed setting for all lights during the night. It ends by itself at the end time.",
-        "data": {
-          "night_mode": "When to use night mode",
-          "night_start": "Start time",
-          "night_end": "End time",
-          "night_brightness": "Brightness",
-          "night_kelvin": "Color temperature",
-          "night_triggers": "Bedside button"
-        },
-        "data_description": {
-          "night_start": "Night mode can only be active between the start and end time.",
-          "night_triggers": "Optional. Using any of these switches night mode on. You can also switch it on from your own automation."
-        }
-      },
       "lumens": {
         "title": "Match bulbs",
         "description": "Optional. Fill in the maximum lumens of your lights, and brighter ones are dimmed to match the lowest number. Lights you leave empty are not matched.",
@@ -204,11 +172,47 @@
           "dimming_curve": "Lower this if the brighter bulbs still look too bright, raise it if they look too dim."
         }
       },
+      "night": {
+        "title": "Night mode",
+        "description": "One fixed setting for all lights during the night.\n\nNow: {current}",
+        "menu_options": {
+          "night_signal": "Only after I press a button or switch it on",
+          "night_always": "Every night",
+          "night_off": "Never"
+        }
+      },
+      "night_always": {
+        "title": "Night mode every night",
+        "data": {
+          "night_start": "Start time",
+          "night_end": "End time",
+          "night_brightness": "Brightness",
+          "night_kelvin": "Color temperature"
+        }
+      },
+      "night_signal": {
+        "title": "Night mode after a button",
+        "description": "Lasts until your day starts, at {day_start}. Pressing the button during the day, for example when you leave the house, does nothing.",
+        "data": {
+          "night_brightness": "Brightness",
+          "night_kelvin": "Color temperature",
+          "night_triggers": "Bedside button"
+        },
+        "data_description": {
+          "night_triggers": "Optional. Using any of these switches night mode on. You can also switch it on from your own automation."
+        }
+      },
       "manual": {
         "title": "Manual changes",
-        "description": "What happens when you change a light yourself while it is on.",
+        "description": "What should happen when you change a light yourself while it is on?\n\nNow: {current}",
+        "menu_options": {
+          "manual_keep": "Leave the light alone",
+          "manual_ignore": "Keep adjusting it"
+        }
+      },
+      "manual_keep": {
+        "title": "Leave the light alone",
         "data": {
-          "keep_manual": "Leave lights alone after a manual change",
           "reset_time": "Back to automatic at",
           "brightness_margin": "Ignore brightness differences up to",
           "kelvin_margin": "Ignore color temperature differences up to"
@@ -216,15 +220,6 @@
         "data_description": {
           "brightness_margin": "Raise the margins if lights are marked as manual while nobody touched them."
         }
-      }
-    }
-  },
-  "selector": {
-    "night_mode": {
-      "options": {
-        "signal": "Only after I press a button or switch it on",
-        "always": "Every night",
-        "off": "Never"
       }
     }
   },
