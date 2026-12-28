@@ -49,6 +49,7 @@ CONF_DIMMING_CURVE = "dimming_curve"
 
 # Lights to set while they are off
 CONF_PREPARE = "prepare"
+CONF_PREPARE_ALL = "prepare_all"
 
 DEFAULT_OPTIONS = {
     CONF_NIGHT_MODE: NIGHT_SIGNAL,
@@ -64,11 +65,13 @@ DEFAULT_OPTIONS = {
     CONF_LUMENS: {},
     CONF_DIMMING_CURVE: 2,
     CONF_PREPARE: [],
+    CONF_PREPARE_ALL: False,
 }
 
 # Seconds
 TRANSITION = 10
 TRANSITION_TURNED_ON = 1
+FADE_TO_OFF = 10  # a light that changes until it is off within this time was fading
 SETTLE = 5  # time a light gets to report our own change, after the transition
 NIGHT_HOLD = 10  # after the bedside button, wait for lights to go off
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,7 +29,12 @@ from homeassistant.components.light import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
+    ATTR_DOMAIN,
     ATTR_ENTITY_ID,
+    ATTR_SERVICE,
+    EVENT_CALL_SERVICE,
+    SERVICE_TOGGLE,
+    SERVICE_TURN_OFF,
     SERVICE_TURN_ON,
     STATE_OFF,
     STATE_ON,
@@ -65,9 +71,11 @@ from .const import (
     CONF_NIGHT_START,
     CONF_NIGHT_TRIGGERS,
     CONF_PREPARE,
+    CONF_PREPARE_ALL,
     CONF_RESET_TIME,
     DEFAULT_OPTIONS,
     DOMAIN,
+    FADE_TO_OFF,
     NIGHT_ALWAYS,
     NIGHT_HOLD,
     NIGHT_OFF,
@@ -145,10 +153,19 @@ class DynamicController:
         self._sent: dict[str, Sent] = {}
         # Brightness and color temperature just before we sent something
         self._before: dict[str, tuple[float, int | None]] = {}
+        # To tell who changed a light: what switched it on, and what switched lights off
+        self._on_context: dict[str, str] = {}
+        self._off_contexts: deque[str] = deque(maxlen=50)
+        self._marked: dict[str, float] = {}
         # Lights that are off: what they are ready for, and which accept it
         self._prepared: dict[str, Target] = {}
         self._allowed: set[str] = set()
         self._prepare_timers: dict[str, Callable[[], None]] = {}
+        self._prepare = set(
+            self.lights
+            if self.options[CONF_PREPARE_ALL]
+            else self.options[CONF_PREPARE]
+        )
         self._last_reset = dt_util.now()
         self._hold_until = 0.0
         self._checks: dict[str, Callable[[], None]] = {}
@@ -186,6 +203,9 @@ class DynamicController:
                 async_track_state_change_event(
                     self.hass, self.lights, self._light_changed
                 )
+            )
+            self._unsub.append(
+                self.hass.bus.async_listen(EVENT_CALL_SERVICE, self._service_called)
             )
         triggers = self.options[CONF_NIGHT_TRIGGERS]
         if triggers and self.options[CONF_NIGHT_MODE] == NIGHT_SIGNAL:
@@ -326,7 +346,11 @@ class DynamicController:
             state = self.hass.states.get(light)
             if light in self.manual or state is None:
                 continue
-            prepare = state.state == STATE_OFF and light in self.options[CONF_PREPARE]
+            prepare = (
+                state.state == STATE_OFF
+                and light in self._prepare
+                and async_find_topic(self.hass, light) is not None
+            )
             if state.state != STATE_ON and not prepare:
                 continue
             if (target := self.target(light, now)) is None:
@@ -432,14 +456,22 @@ class DynamicController:
     # Noticing manual changes
 
     @callback
+    def _service_called(self, event: Event) -> None:
+        """Remember what switched lights off: fading to off is no manual change."""
+        if event.data[ATTR_DOMAIN] in (LIGHT_DOMAIN, "homeassistant") and event.data[
+            ATTR_SERVICE
+        ] in (SERVICE_TURN_OFF, SERVICE_TOGGLE):
+            self._off_contexts.append(event.context.id)
+
+    @callback
     def _light_changed(self, event: Event[EventStateChangedData]) -> None:
         light = event.data["entity_id"]
         old, new = event.data["old_state"], event.data["new_state"]
         if new is None or new.state != STATE_ON:
-            if light in self._checks and new is not None and new.state == STATE_OFF:
-                self._check_switched_off(light, old)
+            if new is not None and new.state == STATE_OFF:
+                self._switched_off(light, old)
             self._cancel_check(light)
-            if light in self.options[CONF_PREPARE]:
+            if light in self._prepare:
                 if new is None or new.state != STATE_OFF:
                     # No power: it may have forgotten that it accepts changes
                     self._cancel_prepare(light)
@@ -451,6 +483,7 @@ class DynamicController:
         if not self.enabled:
             return
         if old is None or old.state != STATE_ON:
+            self._on_context[light] = new.context.id
             if old is not None and old.state in (STATE_OFF, STATE_UNAVAILABLE):
                 self.entry.async_create_task(
                     self.hass,
@@ -459,24 +492,46 @@ class DynamicController:
                     ),
                 )
             return
+        if any(
+            old.attributes.get(attr) != new.attributes.get(attr)
+            for attr in (ATTR_BRIGHTNESS, ATTR_COLOR_TEMP_KELVIN, ATTR_COLOR_MODE)
+        ):
+            self._light_adjusted(light, new)
+
+    @callback
+    def _light_adjusted(self, light: str, new: State) -> None:
+        """Find out if a light that is on was changed by hand or by us."""
+        context = new.context
         if (
             not self.options[CONF_KEEP_MANUAL]
             or light in self.manual
-            or light in self._checks
-            or all(
-                old.attributes.get(attr) == new.attributes.get(attr)
-                for attr in (ATTR_BRIGHTNESS, ATTR_COLOR_TEMP_KELVIN, ATTR_COLOR_MODE)
-            )
+            or (sent := self._sent.get(light)) is None
+            or context.id in self._off_contexts
         ):
             return
-        # Our own change also ends up here. Let it finish, then compare.
-        if (sent := self._sent.get(light)) is None:
+        # Home Assistant knows who asked for this. Our own commands have no user and
+        # no parent. A remote that is linked to the light has neither, so without
+        # them it can still be a change by hand.
+        by_someone = context.user_id is not None or context.parent_id is not None
+        if by_someone and context.id != self._on_context.get(light):
+            if self._differs(new, sent):
+                self._mark_manual(light)
             return
-        delay = max(
-            1.0, sent.timestamp + sent.transition + SETTLE - dt_util.now().timestamp()
-        )
-
-        self._check_later(light, delay)
+        # When it changed, which can be a while ago if Home Assistant is busy
+        since = new.last_updated.timestamp() - sent.timestamp
+        if since > sent.transition + SETTLE:
+            # We are not adjusting it, so this is not ours
+            manual = self._differs(new, sent)
+        else:
+            # A light that was just switched on may first report old values
+            manual = sent.transition > TRANSITION_TURNED_ON and self._outside(
+                light, new, sent
+            )
+            if not manual and light not in self._checks:
+                self._check_later(light, max(1, sent.transition + SETTLE - since))
+        if manual:
+            self._mark_manual(light)
+            self._marked[light] = dt_util.now().timestamp()
 
     @callback
     def _check_later(self, light: str, delay: float) -> None:
@@ -507,26 +562,27 @@ class DynamicController:
             self._mark_manual(light)
 
     @callback
-    def _check_switched_off(self, light: str, old: State | None) -> None:
-        """Decide now, because the light was switched off before the check."""
-        sent = self._sent.get(light)
-        if old is None or old.state != STATE_ON or sent is None:
-            return
+    def _switched_off(self, light: str, old: State | None) -> None:
+        """Decide now about a light that is switched off before the check."""
         now = dt_util.now().timestamp()
+        marked = self._marked.pop(light, None)
+        if old is None or old.state != STATE_ON:
+            return
         if now - old.last_updated.timestamp() < 1:
-            return  # probably reports of the light fading to off
-        if now - sent.timestamp > sent.transition:
-            manual = self._differs(old, sent)
-        else:
-            # It may still have been on its way to what we sent
-            manual = sent.transition > TRANSITION_TURNED_ON and self._outside(
-                light, old, sent
-            )
-        if manual:
+            # It was changing until the end, so it was probably fading to off
+            if marked is not None and now - marked < FADE_TO_OFF:
+                self.manual.discard(light)
+                self._updated()
+            return
+        if light not in self._checks or (sent := self._sent.get(light)) is None:
+            return
+        # Halfway our own change, any value in between can be ours
+        if now - sent.timestamp > sent.transition and self._differs(old, sent):
             self._mark_manual(light)
 
     @callback
     def _mark_manual(self, light: str) -> None:
+        self._cancel_check(light)
         self.manual.add(light)
         self._updated()
 
@@ -564,6 +620,7 @@ class DynamicController:
     @callback
     def _clear_manual(self) -> None:
         self.manual.clear()
+        self._marked.clear()
         for light in list(self._checks):
             self._cancel_check(light)
 

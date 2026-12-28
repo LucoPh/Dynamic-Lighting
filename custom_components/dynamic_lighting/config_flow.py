@@ -50,6 +50,7 @@ from .const import (
     CONF_NIGHT_START,
     CONF_NIGHT_TRIGGERS,
     CONF_PREPARE,
+    CONF_PREPARE_ALL,
     CONF_REPLACES,
     CONF_RESET_TIME,
     CONF_START,
@@ -912,14 +913,8 @@ class DynamicOptionsFlow(_NightMode, OptionsFlow):
             step_id="lumens", data_schema=_lumens_schema(fields, self._current)
         )
 
-    async def async_step_prepare(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Choose lights to set while they are off."""
-        if user_input is not None:
-            if _go_back(user_input):
-                return await self.async_step_init()
-            return await self._save({CONF_PREPARE: user_input.get(CONF_PREPARE, [])})
+    def _preparable(self) -> dict[str, str]:
+        """Return the lights that can be set while they are off, with their name."""
         lights = {
             light
             for subentry in self.config_entry.subentries.values()
@@ -929,21 +924,79 @@ class DynamicOptionsFlow(_NightMode, OptionsFlow):
         }
         # Keep what was chosen, also if Zigbee2MQTT is not running right now
         lights.update(self._current[CONF_PREPARE])
+        fields = _light_fields(self.hass, sorted(lights))
+        return {light: field for field, light in fields.items()}
+
+    async def async_step_prepare(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose which lights to set while they are off."""
+        chosen = self._current[CONF_PREPARE]
+        if self._current[CONF_PREPARE_ALL]:
+            current = "All lights"
+        elif not self._preparable():
+            return await self.async_step_prepare_none()
+        else:
+            current = f"{len(chosen)} chosen" if chosen else "None"
+        return self.async_show_menu(
+            step_id="prepare",
+            menu_options=["prepare_all", "prepare_choose", "prepare_off", "init"],
+            description_placeholders={"current": current},
+        )
+
+    async def async_step_prepare_all(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """All lights, also ones that are added later."""
+        return await self._save({CONF_PREPARE_ALL: True, CONF_PREPARE: []})
+
+    async def async_step_prepare_off(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """No lights."""
+        return await self._save({CONF_PREPARE_ALL: False, CONF_PREPARE: []})
+
+    async def async_step_prepare_choose(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Tick each light."""
+        if user_input is not None:
+            if _go_back(user_input):
+                return await self.async_step_prepare()
+            return await self._save(
+                {
+                    CONF_PREPARE_ALL: False,
+                    CONF_PREPARE: user_input.get(CONF_PREPARE, []),
+                }
+            )
+        lights = self._preparable()
         if not lights:
-            return self.async_show_menu(step_id="prepare_none", menu_options=["init"])
+            return await self.async_step_prepare_none()
+        chosen = (
+            list(lights)
+            if self._current[CONF_PREPARE_ALL]
+            else self._current[CONF_PREPARE]
+        )
         schema = vol.Schema(
             {
-                vol.Optional(CONF_PREPARE): selector.EntitySelector(
-                    selector.EntitySelectorConfig(
-                        include_entities=sorted(lights), multiple=True
+                vol.Optional(CONF_PREPARE): selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(value=light, label=name)
+                            for light, name in lights.items()
+                        ],
+                        multiple=True,
+                        mode=selector.SelectSelectorMode.LIST,
                     )
                 ),
                 **GO_BACK,
             }
         )
         return self.async_show_form(
-            step_id="prepare",
-            data_schema=self.add_suggested_values_to_schema(schema, self._current),
+            step_id="prepare_choose",
+            data_schema=self.add_suggested_values_to_schema(
+                schema, {CONF_PREPARE: chosen}
+            ),
         )
 
     async def async_step_prepare_none(

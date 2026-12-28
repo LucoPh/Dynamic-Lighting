@@ -241,7 +241,7 @@
           "night": "Night mode",
           "manual": "Manual changes",
           "lumens": "Match bulbs",
-          "prepare": "Prepare lights that are off (experimental)",
+          "prepare": "Prepare lights that are off",
           "done": "Done"
         }
       },
@@ -314,9 +314,19 @@
       },
       "prepare": {
         "title": "Prepare lights that are off",
-        "description": "Experimental, only for lights in Zigbee2MQTT. Chosen lights also get their setting while they are off, so that they come on the right way instead of adjusting afterwards.\n\nNot every light supports this. Try it with one light first.",
+        "description": "Lights also get their setting while they are off, so that they come on the right way instead of adjusting afterwards. This works for lights in Zigbee2MQTT, if the light supports it. Others are adjusted when they come on.\n\nNow: {current}",
+        "menu_options": {
+          "prepare_all": "All lights",
+          "prepare_choose": "Choose lights",
+          "prepare_off": "None",
+          "init": "Back"
+        }
+      },
+      "prepare_choose": {
+        "title": "Choose lights",
+        "description": "Only lights from Zigbee2MQTT are listed.",
         "data": {
-          "prepare": "Lights",
+          "prepare": "Prepare these lights while they are off",
           "go_back": "Go back without saving"
         }
       },

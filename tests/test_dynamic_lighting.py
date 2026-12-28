@@ -440,7 +440,8 @@ async def test_prepare(hass, env, z2m):
     await hass.async_block_till_done(); await e.at(28, "17:00"); assert z2m.take() == []   # off by default
     o = hass.config_entries.options
     r = await o.async_init(entry.entry_id); fid = r["flow_id"]; r = await o.async_configure(fid, {"next_step_id": "prepare"})
-    sel = next(v for k, v in r["data_schema"].schema.items() if str(k) == "prepare"); assert sel.config["include_entities"] == [L_, S_]
+    assert r["description_placeholders"] == {"current": "None"}; r = await o.async_configure(fid, {"next_step_id": "prepare_choose"})
+    sel = next(v for k, v in r["data_schema"].schema.items() if str(k) == "prepare"); assert [x["value"] for x in sel.config["options"]] == [L_, S_]
     r = await o.async_configure(fid, {"prepare": [L_, S_]}); assert r["step_id"] == "init"; await hass.async_block_till_done()
     lt, st = "zigbee2mqtt/My lamp/set", "zigbee2mqtt/My spot/set"; got = z2m.take()
     assert [p for t, p in got if t == lt] == [{"level_config": {"execute_if_off": True}, "color_options": {"execute_if_off": True}}, {"state": None, "brightness": 254, "color_temp": 222}]
@@ -517,3 +518,46 @@ async def test_own_fade_and_quickly_off(hass, env):
     await e.call("button", "press", RST); await e.plus(30); e.put(C, b=100); await e.plus(30); await e.call("button", "press", RST); await e.plus(30)
     for b in (60, 30, 8): e.put(C, b=b); await hass.async_block_till_done(); await e.plus(0.3)
     e.put(C, "off"); await hass.async_block_till_done(); assert C not in e.manual()
+
+async def test_prepare_all(hass, env, z2m):
+    e = env; entry = await install(hass)
+    for s in list(entry.subentries.values()): hass.config_entries.async_update_subentry(entry, s, data={**s.data, "lights": [L_, S_, O_, A]})
+    await hass.async_block_till_done(); e.put(A, "off"); z2m.take(); o = hass.config_entries.options
+    r = await o.async_init(entry.entry_id); fid = r["flow_id"]
+    async def go(*steps):
+        for s in steps: r = await o.async_configure(fid, {"next_step_id": s})
+        await hass.async_block_till_done(); return r
+    r = await go("prepare", "prepare_all"); assert r["step_id"] == "init"
+    assert {t for t, p in z2m.take() if "state" in p} == {"zigbee2mqtt/My lamp/set", "zigbee2mqtt/My spot/set"}
+    r = await go("prepare"); assert r["description_placeholders"] == {"current": "All lights"}
+    r = await go("prepare_choose"); assert _sug(r)["prepare"] == [L_, S_]
+    r = await o.async_configure(fid, {"prepare": [S_]}); await hass.async_block_till_done(); assert {t for t, p in z2m.take()} == {"zigbee2mqtt/My spot/set"}
+    r = await go("prepare"); assert r["description_placeholders"] == {"current": "1 chosen"}
+    await go("prepare_off"); await e.at(28, "20:00"); assert z2m.take() == [] and entry.options["prepare"] == []
+
+async def test_who_changed_it(hass, env):
+    from homeassistant.core import Context
+    e = env; await install(hass); e.take(); await e.plus(30)
+    def put(l, ctx=None, state="on", **kw):
+        e.put("light.tmp", state, **kw); s = hass.states.get("light.tmp"); hass.states.async_set(l, s.state, s.attributes, context=ctx)
+    user, auto = Context(user_id="u"), Context(parent_id="p")
+    # straight away when we are not adjusting: a user, an automation or a remote
+    put(A, user, b=40); put(B, auto, b=40); put(C, b=40); await hass.async_block_till_done(); assert e.manual() == [A, B, C]
+    await e.call("button", "press", RST); await e.plus(30); assert e.manual() == []; e.take()
+    # halfway our own fade from 100 to 30: someone in Home Assistant counts at once, a remote only outside that range
+    await e.at(28, "18:00"); await e.plus(30); await e.at(28, "22:30")
+    hass.services.async_register("light", "turn_on", lambda call: None)
+    await e.call("button", "press", RST)
+    for l in (A, B, C): e.put(l, b=100)
+    await e.plus(30); await e.call("button", "press", RST); assert e.manual() == []; await e.plus(3)
+    put(A, Context(user_id="u"), b=60); put(B, b=60); put(C, b=5); await hass.async_block_till_done(); assert e.manual() == [A, C]
+    await e.plus(15); await e.plus(2); assert e.manual() == [A, B, C]   # still at 60 when the fade is done
+    # switching on by a user, followed by reports of the old value: not a change
+    await e.call("button", "press", RST); on = Context(user_id="u"); put(A, state="off"); await hass.async_block_till_done()
+    put(A, on, b=100); await hass.async_block_till_done(); put(A, on, b=90); await hass.async_block_till_done(); assert A not in e.manual()
+    # fading to off, started in Home Assistant
+    e.put(B, b=30, k=2200); await e.plus(30); await e.call("button", "press", RST); await e.plus(30)
+    hass.services.async_register("light", "turn_off", lambda call: None); off = Context(user_id="u")
+    await hass.services.async_call("light", "turn_off", {"entity_id": B, "transition": 5}, blocking=True, context=off)
+    for b in (20, 10, 2): put(B, off, b=b, k=2200); await e.plus(2)
+    put(B, off, state="off"); await hass.async_block_till_done(); assert B not in e.manual()
