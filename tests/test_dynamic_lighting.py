@@ -411,3 +411,76 @@ async def test_brightness_only(hass, env):
     hass.states.async_set(X, "on", {"supported_color_modes": ["color_temp"], "color_mode": "color_temp", "brightness": 255, "color_temp_kelvin": 3000, "friendly_name": "WHITE"})
     assert _shown_lights(await opened())["WHITE (light.white)"] == (b | {N["kelvin_start"]: 4500, N["kelvin_end"]: 4500}, False)
     c = entry.runtime_data.target(X, dt_util.now()); assert (c.brightness, c.kelvin) == (40, 4500)
+
+@pytest.fixture
+async def z2m(hass, env, mqtt_mock, monkeypatch):
+    """Three lights in MQTT: two by Zigbee2MQTT (one brightness only) and one by something else."""
+    import json
+    from pytest_homeassistant_custom_component.common import async_fire_mqtt_message
+    from custom_components.dynamic_lighting import controller
+    monkeypatch.setattr(controller, "PREPARE_ALLOW_DELAY", 0)
+    for n, modes, origin in (("lamp", ["color_temp"], "Zigbee2MQTT"), ("spot", ["brightness"], "Zigbee2MQTT"), ("other", ["color_temp"], "Tasmota")):
+        c = {"~": "ignored", "name": None, "schema": "json", "unique_id": n, "command_topic": f"zigbee2mqtt/My {n}/set", "state_topic": f"zigbee2mqtt/My {n}", "brightness": True, "brightness_scale": 254,
+             "supported_color_modes": modes, "device": {"identifiers": [n], "name": n}, "origin": {"name": origin}}
+        async_fire_mqtt_message(hass, f"homeassistant/light/{n}/light/config", json.dumps(c))
+    await hass.async_block_till_done()
+    class Z:
+        def state(s, n, **p): async_fire_mqtt_message(hass, f"zigbee2mqtt/My {n}", json.dumps(p))
+        def take(s):
+            out = [(c.args[0], json.loads(c.args[1])) for c in mqtt_mock.async_publish.call_args_list]; mqtt_mock.async_publish.reset_mock(); return out
+    z = Z()
+    for n in ("lamp", "spot", "other"): z.state(n, state="OFF")
+    await hass.async_block_till_done(); return z
+
+L_, S_, O_ = "light.lamp", "light.spot", "light.other"
+
+async def test_prepare(hass, env, z2m):
+    e = env; entry = await install(hass)
+    for s in list(entry.subentries.values()): hass.config_entries.async_update_subentry(entry, s, data={**s.data, "lights": [L_, S_, O_, A]})
+    await hass.async_block_till_done(); await e.at(28, "17:00"); assert z2m.take() == []   # off by default
+    o = hass.config_entries.options
+    r = await o.async_init(entry.entry_id); fid = r["flow_id"]; r = await o.async_configure(fid, {"next_step_id": "prepare"})
+    sel = next(v for k, v in r["data_schema"].schema.items() if str(k) == "prepare"); assert sel.config["include_entities"] == [L_, S_]
+    r = await o.async_configure(fid, {"prepare": [L_, S_]}); assert r["step_id"] == "init"; await hass.async_block_till_done()
+    lt, st = "zigbee2mqtt/My lamp/set", "zigbee2mqtt/My spot/set"; got = z2m.take()
+    assert [p for t, p in got if t == lt] == [{"level_config": {"execute_if_off": True}, "color_options": {"execute_if_off": True}}, {"state": None, "brightness": 254, "color_temp": 222}]
+    assert [p for t, p in got if t == st] == [{"level_config": {"execute_if_off": True}}, {"state": None, "brightness": 254}] and len(got) == 4
+    # follows the evening in bigger steps, exact at the end, and never switches on
+    got = []
+    for m in range(0, 245): await e.at(28, f"{18 + m // 60}:{m % 60:02}"); got += z2m.take()
+    lamp = [p for t, p in got if t == lt]; assert 8 < len(lamp) < 20 and lamp[-1] == {"state": None, "brightness": 76, "color_temp": 454} and all(p["state"] is None for _, p in got)
+    assert {t for t, _ in got} == {lt, st} and hass.states.get(L_).state == "off"
+    # switched on: normal setting as before, nothing is prepared
+    e.calls.clear(); z2m.state("lamp", state="ON", brightness=76, color_temp=455, color_mode="color_temp"); await hass.async_block_till_done()
+    assert z2m.take() == [(lt, {"state": "ON", "brightness": 76, "color_temp": 454, "transition": 1.0})]
+
+async def test_prepare_after_off_night_manual_power(hass, env, z2m):
+    from custom_components.dynamic_lighting.const import CONF_PREPARE
+    e = env; entry = await install(hass)
+    for s in list(entry.subentries.values()): hass.config_entries.async_update_subentry(entry, s, data={**s.data, "lights": [L_]})
+    z2m.state("lamp", state="ON", brightness=254, color_temp=222, color_mode="color_temp"); await hass.async_block_till_done()
+    await e.at(28, "22:30"); hass.config_entries.async_update_entry(entry, options={**entry.options, CONF_PREPARE: [L_]}); await hass.async_block_till_done()
+    c = entry.runtime_data; hass.states.async_set(L_, "on", {"supported_color_modes": ["color_temp"], "color_mode": "color_temp", "brightness": 76, "color_temp_kelvin": 2200}); await e.plus(20); z2m.take()
+    def sets(): return [p for _, p in z2m.take() if "state" in p]
+    off = {"supported_color_modes": ["color_temp"]}
+    # bedside button while the light goes off: ready for the night, not for the evening
+    hass.states.async_set("event.bed", "2026-12-28T22:30:30"); hass.states.async_set(L_, "off", off); await hass.async_block_till_done()
+    await e.plus(6); assert sets() == []
+    await e.plus(6); assert sets() == [{"state": None, "brightness": 25, "color_temp": 454}]
+    await e.at(28, "23:30"); assert sets() == []
+    await e.at(29, "06:00"); assert sets() == [{"state": None, "brightness": 254, "color_temp": 222}]
+    # a manual light keeps its own value, until it is reset
+    c.manual.add(L_); await e.at(29, "20:00"); assert sets() == []
+    await e.call("button", "press", RST); assert sets() == [{"state": None, "brightness": 165, "color_temp": 298}]
+    # after a power cut it is told again to accept changes
+    hass.states.async_set(L_, "unavailable"); await hass.async_block_till_done(); await e.at(29, "20:30"); assert z2m.take() == []
+    hass.states.async_set(L_, "off", off); await e.plus(6); assert "level_config" in z2m.take()[0][1]
+    # switched off within the delay and on again: nothing is sent
+    hass.states.async_set(L_, "on", off); await e.plus(1); hass.states.async_set(L_, "off", off); await e.plus(2); z2m.take(); hass.states.async_set(L_, "on", off); await e.plus(10); assert [p["state"] for _, p in z2m.take()] == ["ON"]
+    # paused
+    await e.call("switch", "turn_off", SW); hass.states.async_set(L_, "off", off); await e.plus(10); await e.at(29, "21:30"); assert z2m.take() == []
+
+async def test_prepare_without_zigbee2mqtt(hass, env):
+    entry = await install(hass); o = hass.config_entries.options
+    r = await o.async_init(entry.entry_id); r = await o.async_configure(r["flow_id"], {"next_step_id": "prepare"}); assert r["step_id"] == "prepare_none"
+    r = await o.async_configure(r["flow_id"], {"next_step_id": "init"}); assert r["step_id"] == "init"

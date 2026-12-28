@@ -58,6 +58,7 @@ from .const import (
     CONF_NIGHT_MODE,
     CONF_NIGHT_START,
     CONF_NIGHT_TRIGGERS,
+    CONF_PREPARE,
     CONF_RESET_TIME,
     DEFAULT_OPTIONS,
     DOMAIN,
@@ -65,6 +66,10 @@ from .const import (
     NIGHT_HOLD,
     NIGHT_OFF,
     NIGHT_SIGNAL,
+    PREPARE_ALLOW_DELAY,
+    PREPARE_DELAY,
+    PREPARE_STEP_BRIGHTNESS,
+    PREPARE_STEP_KELVIN,
     SETTLE,
     STEP_BRIGHTNESS,
     STEP_KELVIN,
@@ -72,6 +77,7 @@ from .const import (
     TRANSITION,
     TRANSITION_TURNED_ON,
 )
+from .prepare import async_allow, async_find_topic, async_prepare
 from .schedule import Period, active_period, in_window, last_occurrence
 
 _LOGGER = logging.getLogger(__name__)
@@ -122,6 +128,10 @@ class DynamicController:
         self.night_since: datetime | None = None
         self.manual: set[str] = set()
         self._sent: dict[str, Sent] = {}
+        # Lights that are off: what they are ready for, and which accept it
+        self._prepared: dict[str, Target] = {}
+        self._allowed: set[str] = set()
+        self._prepare_timers: dict[str, Callable[[], None]] = {}
         self._last_reset = dt_util.now()
         self._hold_until = 0.0
         self._checks: dict[str, Callable[[], None]] = {}
@@ -177,6 +187,9 @@ class DynamicController:
         for cancel in self._checks.values():
             cancel()
         self._checks.clear()
+        for cancel in self._prepare_timers.values():
+            cancel()
+        self._prepare_timers.clear()
         await self._store.async_save(self._data())
 
     async def async_remove(self) -> None:
@@ -294,9 +307,18 @@ class DynamicController:
         calls = []
         for light in self.lights if lights is None else lights:
             state = self.hass.states.get(light)
-            if light in self.manual or state is None or state.state != STATE_ON:
+            if light in self.manual or state is None:
+                continue
+            prepare = state.state == STATE_OFF and light in self.options[CONF_PREPARE]
+            if state.state != STATE_ON and not prepare:
                 continue
             if (target := self.target(light, now)) is None:
+                continue
+            if prepare:
+                if light not in self._prepare_timers and (
+                    force or self._worth_preparing(light, target)
+                ):
+                    calls.append(self._async_prepare(light, target))
                 continue
             if force:
                 self._cancel_check(light)
@@ -335,6 +357,56 @@ class DynamicController:
         except Exception as err:  # noqa: BLE001 - one bad light must not stop the rest
             _LOGGER.warning("Could not adjust %s: %s", light, err)
 
+    # Lights that are off
+
+    def _worth_preparing(self, light: str, target: Target) -> bool:
+        if (ready := self._prepared.get(light)) is None:
+            return True
+        if ready.source != target.source or target.final:
+            return ready != target
+        return (
+            abs(target.brightness - ready.brightness) >= PREPARE_STEP_BRIGHTNESS
+            or abs((target.kelvin or 0) - (ready.kelvin or 0)) >= PREPARE_STEP_KELVIN
+        )
+
+    async def _async_prepare(self, light: str, target: Target) -> None:
+        """Set a light that is off, so that it comes on the right way."""
+        if (topic := async_find_topic(self.hass, light)) is None:
+            return
+        self._prepared[light] = target
+        try:
+            if light not in self._allowed:
+                self._allowed.add(light)
+                await async_allow(self.hass, topic, target.kelvin is not None)
+                await asyncio.sleep(PREPARE_ALLOW_DELAY)
+                state = self.hass.states.get(light)
+                if state is None or state.state != STATE_OFF:
+                    return
+            await async_prepare(self.hass, topic, target.brightness, target.kelvin)
+        except Exception as err:  # noqa: BLE001 - it still gets its setting when on
+            self._prepared.pop(light, None)
+            _LOGGER.warning("Could not prepare %s: %s", light, err)
+
+    @callback
+    def _prepare_later(self, light: str) -> None:
+        """Prepare a light that was just switched off."""
+        self._cancel_prepare(light)
+
+        async def prepare(_now: datetime) -> None:
+            self._prepare_timers.pop(light, None)
+            if dt_util.now().timestamp() >= self._hold_until:
+                await self.async_apply([light])
+
+        self._prepare_timers[light] = async_call_later(
+            self.hass, PREPARE_DELAY, prepare
+        )
+
+    @callback
+    def _cancel_prepare(self, light: str) -> None:
+        self._prepared.pop(light, None)
+        if cancel := self._prepare_timers.pop(light, None):
+            cancel()
+
     # Noticing manual changes
 
     @callback
@@ -343,7 +415,15 @@ class DynamicController:
         old, new = event.data["old_state"], event.data["new_state"]
         if new is None or new.state != STATE_ON:
             self._cancel_check(light)
+            if light in self.options[CONF_PREPARE]:
+                if new is None or new.state != STATE_OFF:
+                    # No power: it may have forgotten that it accepts changes
+                    self._cancel_prepare(light)
+                    self._allowed.discard(light)
+                elif old is None or old.state != STATE_OFF:
+                    self._prepare_later(light)
             return
+        self._cancel_prepare(light)
         if not self.enabled:
             return
         if old is None or old.state != STATE_ON:

@@ -45,6 +45,10 @@ Open **Settings > Devices & services > Dynamic Lighting**.
   supports is detected automatically: these lights only get the brightness, and only
   show brightness under their own values. Lights that only go on and off are skipped.
 - **Lights that are off stay off.** They get the right setting when switched on.
+- **Preparing lights that are off** (experimental) is for lights in Zigbee2MQTT. They
+  also get their setting while they are off, so that they do not come on at their old
+  brightness first. It sets `execute_if_off` on the light and then sends changes with
+  `"state": null`. Not every light supports this.
 - **Night mode** is one fixed setting for all lights between two times: every
   night, or only after you press a button. The button is ignored outside those
   times, and night mode ends by itself at the end time.

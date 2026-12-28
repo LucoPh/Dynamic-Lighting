@@ -241,6 +241,7 @@
           "night": "Night mode",
           "manual": "Manual changes",
           "lumens": "Match bulbs",
+          "prepare": "Prepare lights that are off (experimental)",
           "done": "Done"
         }
       },
@@ -309,6 +310,21 @@
         },
         "data_description": {
           "brightness_margin": "Raise the margins if lights are marked as manual while nobody touched them."
+        }
+      },
+      "prepare": {
+        "title": "Prepare lights that are off",
+        "description": "Experimental, only for lights in Zigbee2MQTT. Chosen lights also get their setting while they are off, so that they come on the right way instead of adjusting afterwards.\n\nNot every light supports this. Try it with one light first.",
+        "data": {
+          "prepare": "Lights",
+          "go_back": "Go back without saving"
+        }
+      },
+      "prepare_none": {
+        "title": "Prepare lights that are off",
+        "description": "None of the lights in your periods were found in Zigbee2MQTT. This only works for lights that Zigbee2MQTT added to Home Assistant.",
+        "menu_options": {
+          "init": "Back"
         }
       }
     }

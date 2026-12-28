@@ -47,6 +47,9 @@ CONF_KELVIN_MARGIN = "kelvin_margin"
 CONF_LUMENS = "lumens"
 CONF_DIMMING_CURVE = "dimming_curve"
 
+# Lights to set while they are off
+CONF_PREPARE = "prepare"
+
 DEFAULT_OPTIONS = {
     CONF_NIGHT_MODE: NIGHT_SIGNAL,
     CONF_NIGHT_START: "20:00:00",
@@ -60,6 +63,7 @@ DEFAULT_OPTIONS = {
     CONF_KELVIN_MARGIN: 100,
     CONF_LUMENS: {},
     CONF_DIMMING_CURVE: 2,
+    CONF_PREPARE: [],
 }
 
 # Seconds
@@ -71,3 +75,8 @@ NIGHT_HOLD = 10  # after the bedside button, wait for lights to go off
 # Smallest step worth sending, so a bridge is not flooded with commands
 STEP_BRIGHTNESS = 2
 STEP_KELVIN = 50
+# Lights that are off can do with bigger steps: they get the exact value when on
+PREPARE_STEP_BRIGHTNESS = 5
+PREPARE_STEP_KELVIN = 200
+PREPARE_DELAY = 5  # after switching off, so that a fade to off can finish
+PREPARE_ALLOW_DELAY = 2  # for the light to accept changes while it is off

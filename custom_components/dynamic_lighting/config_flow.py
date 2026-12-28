@@ -49,6 +49,7 @@ from .const import (
     CONF_NIGHT_MODE,
     CONF_NIGHT_START,
     CONF_NIGHT_TRIGGERS,
+    CONF_PREPARE,
     CONF_REPLACES,
     CONF_RESET_TIME,
     CONF_START,
@@ -62,6 +63,7 @@ from .const import (
     OLD_DOMAIN,
     SUBENTRY_PERIOD,
 )
+from .prepare import async_find_topic
 from .schedule import clock, day_start, seconds
 
 
@@ -839,7 +841,7 @@ class DynamicOptionsFlow(_NightMode, OptionsFlow):
         """Choose what to change."""
         return self.async_show_menu(
             step_id="init",
-            menu_options=["night", "manual", "lumens", "done"],
+            menu_options=["night", "manual", "lumens", "prepare", "done"],
             description_placeholders={"status": SAVED if self._saved else ""},
         )
 
@@ -909,3 +911,43 @@ class DynamicOptionsFlow(_NightMode, OptionsFlow):
         return self.async_show_form(
             step_id="lumens", data_schema=_lumens_schema(fields, self._current)
         )
+
+    async def async_step_prepare(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose lights to set while they are off."""
+        if user_input is not None:
+            if _go_back(user_input):
+                return await self.async_step_init()
+            return await self._save({CONF_PREPARE: user_input.get(CONF_PREPARE, [])})
+        lights = {
+            light
+            for subentry in self.config_entry.subentries.values()
+            if subentry.subentry_type == SUBENTRY_PERIOD
+            for light in subentry.data[CONF_LIGHTS]
+            if async_find_topic(self.hass, light)
+        }
+        # Keep what was chosen, also if Zigbee2MQTT is not running right now
+        lights.update(self._current[CONF_PREPARE])
+        if not lights:
+            return self.async_show_menu(step_id="prepare_none", menu_options=["init"])
+        schema = vol.Schema(
+            {
+                vol.Optional(CONF_PREPARE): selector.EntitySelector(
+                    selector.EntitySelectorConfig(
+                        include_entities=sorted(lights), multiple=True
+                    )
+                ),
+                **GO_BACK,
+            }
+        )
+        return self.async_show_form(
+            step_id="prepare",
+            data_schema=self.add_suggested_values_to_schema(schema, self._current),
+        )
+
+    async def async_step_prepare_none(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """There is nothing to choose from."""
+        return self.async_show_menu(step_id="prepare_none", menu_options=["init"])
