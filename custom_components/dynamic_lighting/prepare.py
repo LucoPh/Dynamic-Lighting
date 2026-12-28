@@ -11,7 +11,6 @@ import json
 from typing import Any
 
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers import entity_registry as er
 
 MQTT = "mqtt"
 ORIGIN = "Zigbee2MQTT"
@@ -20,28 +19,15 @@ ORIGIN = "Zigbee2MQTT"
 @callback
 def async_zigbee2mqtt_config(hass: HomeAssistant, light: str) -> dict[str, Any] | None:
     """Return what Zigbee2MQTT told Home Assistant about a light, or None."""
-    entity = er.async_get(hass).async_get(light)
-    if entity is None or entity.platform != MQTT or entity.device_id is None:
-        return None
-    # Only import this when MQTT is in use
-    from homeassistant.components.mqtt.debug_info import (  # noqa: PLC0415
-        info_for_device,
-    )
-
-    try:
-        entities = info_for_device(hass, entity.device_id)["entities"]
-    except KeyError:
-        return None  # MQTT has not started yet
-    for info in entities:
-        if info["entity_id"] != light:
-            continue
-        payload = info["discovery_data"]["payload"]
-        if not isinstance(payload, dict):
-            return None
-        origin = payload.get("origin") or payload.get("o") or {}
-        name = origin.get("name") if isinstance(origin, dict) else None
-        return payload if name == ORIGIN else None
-    return None
+    # Read from what MQTT keeps in memory. Using its code would mean that we have to
+    # wait for MQTT when Home Assistant starts.
+    known = getattr(hass.data.get(MQTT), "debug_info_entities", {})
+    payload = known.get(light, {}).get("discovery_data", {}).get("discovery_payload")
+    if not isinstance(payload, dict):
+        return None  # not an MQTT light, or MQTT has not started yet
+    origin = payload.get("origin") or payload.get("o") or {}
+    name = origin.get("name") if isinstance(origin, dict) else None
+    return payload if name == ORIGIN else None
 
 
 @callback
