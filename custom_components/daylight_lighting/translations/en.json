@@ -13,6 +13,7 @@
           "brightness_end": "Brightness at the end",
           "kelvin_start": "Color temperature at the start",
           "kelvin_end": "Color temperature at the end",
+          "customize_lights": "Give some lights their own values",
           "add_another": "Add another period after this one"
         },
         "data_description": {
@@ -46,6 +47,29 @@
         "data_description": {
           "dimming_curve": "Lower this if the brighter bulbs still look too bright, raise it if they look too dim."
         }
+      },
+      "light": {
+        "title": "Choose a light",
+        "description": "Give a light its own brightness and color temperature in this period.\n\nLights with their own values: {individual}",
+        "data": {
+          "light": "Light"
+        }
+      },
+      "light_values": {
+        "title": "Values for one light",
+        "description": "Values for **{light}** in this period.",
+        "data": {
+          "own_values": "Use own values for this light",
+          "brightness_start": "Brightness at the start",
+          "brightness_end": "Brightness at the end",
+          "kelvin_start": "Color temperature at the start",
+          "kelvin_end": "Color temperature at the end",
+          "another_light": "Set another light after this one"
+        },
+        "data_description": {
+          "own_values": "Turn this off to let the light follow the period again.",
+          "brightness_start": "This is exactly what the light gets. Matching by lumens is not applied to it."
+        }
       }
     },
     "error": {
@@ -75,7 +99,8 @@
             "brightness_start": "Brightness at the start",
             "brightness_end": "Brightness at the end",
             "kelvin_start": "Color temperature at the start",
-            "kelvin_end": "Color temperature at the end"
+            "kelvin_end": "Color temperature at the end",
+            "customize_lights": "Give some lights their own values"
           },
           "data_description": {
             "lights": "Rooms and groups are replaced by the individual lights in them.",
@@ -84,6 +109,13 @@
           }
         },
         "reconfigure": {
+          "title": "Change period",
+          "menu_options": {
+            "period": "Period and shared values",
+            "light": "Values for individual lights"
+          }
+        },
+        "period": {
           "title": "Change period",
           "description": "Lights move gradually from the start values to the end values. Use the same values twice to keep them steady.",
           "data": {
@@ -100,6 +132,29 @@
             "lights": "Rooms and groups are replaced by the individual lights in them.",
             "end": "After this time the lights keep the end values until their next period starts.",
             "kelvin_start": "Lower is warmer, higher is cooler."
+          }
+        },
+        "light": {
+          "title": "Choose a light",
+          "description": "Give a light its own brightness and color temperature in this period.\n\nLights with their own values: {individual}",
+          "data": {
+            "light": "Light"
+          }
+        },
+        "light_values": {
+          "title": "Values for one light",
+          "description": "Values for **{light}** in this period.",
+          "data": {
+            "own_values": "Use own values for this light",
+            "brightness_start": "Brightness at the start",
+            "brightness_end": "Brightness at the end",
+            "kelvin_start": "Color temperature at the start",
+            "kelvin_end": "Color temperature at the end",
+            "another_light": "Set another light after this one"
+          },
+          "data_description": {
+            "own_values": "Turn this off to let the light follow the period again.",
+            "brightness_start": "This is exactly what the light gets. Matching by lumens is not applied to it."
           }
         }
       },

@@ -158,12 +158,13 @@ async def test_edit(hass, env):
     e = env; entry = await install(hass); e.take()
     sf = hass.config_entries.subentries
     r = await sf.async_init((entry.entry_id, "period"), context={"source": "user"}); assert r["step_id"] == "user"
-    r = await sf.async_configure(r["flow_id"], {"name": "Lunch", "lights": ["light.room"], "start": "11:00:00", "end": "13:00:00", "brightness_start": 40, "brightness_end": 80, "kelvin_start": 3000, "kelvin_end": 4000})
+    r = await sf.async_configure(r["flow_id"], {"name": "Lunch", "customize_lights": False, "lights": ["light.room"], "start": "11:00:00", "end": "13:00:00", "brightness_start": 40, "brightness_end": 80, "kelvin_start": 3000, "kelvin_end": 4000})
     assert r["type"] is F.CREATE_ENTRY; await hass.async_block_till_done()
     assert (B, 60, 3500, 10) in (c := e.take()) and (A, 100, 4500, 10) in c
     assert hass.states.get(CUR).state == "Day, Lunch"
     sid = next(s.subentry_id for s in entry.subentries.values() if s.title == "Lunch")
-    r = await sf.async_init((entry.entry_id, "period"), context={"source": "reconfigure", "subentry_id": sid}); assert r["step_id"] == "reconfigure"
+    r = await sf.async_init((entry.entry_id, "period"), context={"source": "reconfigure", "subentry_id": sid}); assert r["type"] is F.MENU
+    r = await sf.async_configure(r["flow_id"], {"next_step_id": "period"}); assert r["step_id"] == "period"
     r = await sf.async_configure(r["flow_id"], {"name": "Lunch2", "lights": [B], "start": "11:00:00", "end": "13:00:00", "brightness_start": 20, "brightness_end": 40, "kelvin_start": 3000, "kelvin_end": 4000})
     assert r["reason"] == "reconfigure_successful"; await hass.async_block_till_done()
     assert (B, 30, 3500, 10) in (c := e.take()) and (C, 100, 4500, 10) in c
@@ -191,3 +192,47 @@ async def test_one_bad_light(hass, env):
         await e.turn_on(call)
     hass.services.async_register("light", "turn_on", bad)
     await e.at(28, "20:00"); assert {c[0] for c in e.take()} == {B, C, X}
+
+def _v(b0, b1, k0, k1): return {"brightness_start": b0, "brightness_end": b1, "kelvin_start": k0, "kelvin_end": k1}
+
+async def test_individual_lights_later(hass, env):
+    e = env; entry = await install(hass, lumens={"A (light.a)": 1600, "B (light.b)": 800}); e.take()
+    sf = hass.config_entries.subentries
+    sid = next(s.subentry_id for s in entry.subentries.values() if s.title == "Evening")
+    ctx = {"source": "reconfigure", "subentry_id": sid}
+    async def light(l, own, another, flow=None, v=_v(50, 10, 3000, 2400)):
+        if flow is None:
+            r = await sf.async_init((entry.entry_id, "period"), context=ctx)
+            r = await sf.async_configure(r["flow_id"], {"next_step_id": "light"}); flow = r["flow_id"]
+        r = await sf.async_configure(flow, {"light": l}); assert r["step_id"] == "light_values" and r["description_placeholders"] == {"light": l[6:].upper()}
+        r = await sf.async_configure(flow, {"own_values": own, "another_light": another} | v); await hass.async_block_till_done(); return r
+    r = await light(A, True, True); assert r["step_id"] == "light" and r["description_placeholders"] == {"individual": "A"}
+    r = await light(C, True, False, r["flow_id"], _v(80, 80, 4000, 4000)); assert r["reason"] == "reconfigure_successful"
+    await e.plus(20); e.take()
+    await e.at(28, "20:00"); assert sorted(e.take()) == [(A, 30, 2700, 10), (B, 65, 3350, 10), (C, 80, 4000, 10), (X, 65, None, 10)]
+    # night mode is still the same for all; changing the period keeps own values, dropping a light forgets them
+    r = await sf.async_init((entry.entry_id, "period"), context=ctx); r = await sf.async_configure(r["flow_id"], {"next_step_id": "period"})
+    await sf.async_configure(r["flow_id"], {"name": "Evening", "lights": [A, B], "start": "18:00:00", "end": "22:00:00"} | _v(100, 40, 4500, 2200)); await hass.async_block_till_done()
+    assert set(entry.subentries[sid].data["individual"]) == {A}
+    c = e.take(); assert (A, 30, 2700, 10) in c and (B, 70, 3350, 10) in c and (C, 100, 4500, 10) in c
+    await light(A, False, False); assert entry.subentries[sid].data["individual"] == {}
+    assert (A, 49, 3350, 10) in e.take()
+
+async def test_individual_lights_in_setup(hass, env):
+    e = env; fl = hass.config_entries.flow
+    r = await fl.async_init(D, context={"source": "user"})
+    base = {"lights": [A, B], "start": "06:00:00", "end": "18:00:00"} | _v(100, 100, 4500, 4500)
+    r = await fl.async_configure(r["flow_id"], base | {"name": "Day", "customize_lights": True, "add_another": True}); assert r["step_id"] == "light"
+    r = await fl.async_configure(r["flow_id"], {"light": B})
+    r = await fl.async_configure(r["flow_id"], {"own_values": True, "another_light": False} | _v(40, 40, 3000, 3000)); assert r["step_id"] == "period"
+    r = await fl.async_configure(r["flow_id"], base | {"name": "Evening", "customize_lights": False, "add_another": False, "start": "18:00:00", "end": "22:00:00"}); assert r["step_id"] == "night"
+    r = await fl.async_configure(r["flow_id"], {"night_mode": "off", "night_start": "20:00:00", "night_end": "06:00:00", "night_brightness": 5, "night_kelvin": 2200})
+    r = await fl.async_configure(r["flow_id"], {"dimming_curve": 2}); await hass.async_block_till_done()
+    assert sorted(e.take()) == [(A, 100, 4500, 10), (B, 40, 3000, 10)]
+    # and when adding a period later
+    sf = hass.config_entries.subentries; entry = r["result"]
+    r = await sf.async_init((entry.entry_id, "period"), context={"source": "user"})
+    r = await sf.async_configure(r["flow_id"], base | {"name": "Lunch", "customize_lights": True, "start": "11:00:00", "end": "13:00:00"})
+    r = await sf.async_configure(r["flow_id"], {"light": A})
+    r = await sf.async_configure(r["flow_id"], {"own_values": True, "another_light": False} | _v(20, 40, 3000, 3000)); assert r["type"] is F.CREATE_ENTRY
+    await hass.async_block_till_done(); assert (A, 30, 3000, 10) in e.take()

@@ -224,12 +224,15 @@ class DaylightController:
 
     def target(self, light: str, now: datetime) -> Target | None:
         """Return what this light should be set to."""
+        scale = self._scale(light)
         if self.night_active(now):
             brightness = self.options[CONF_NIGHT_BRIGHTNESS]
             kelvin = self.options[CONF_NIGHT_KELVIN]
             source, final = "night", True
         elif period := active_period(self.periods, light, now):
-            brightness, kelvin, final = period.values(now)
+            brightness, kelvin, final = period.values(light, now)
+            if light in period.individual:
+                scale = 1  # its own values are meant literally
             source = period.name
         else:
             return None
@@ -246,7 +249,7 @@ class DaylightController:
             elif not color_supported(modes):
                 kelvin = None
         return Target(
-            max(1, round(brightness * self._scale(light))), kelvin, source, final
+            max(1, round(brightness * scale)), kelvin, source, final
         )
 
     # Adjusting

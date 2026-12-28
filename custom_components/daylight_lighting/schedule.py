@@ -13,6 +13,7 @@ from .const import (
     CONF_BRIGHTNESS_END,
     CONF_BRIGHTNESS_START,
     CONF_END,
+    CONF_INDIVIDUAL,
     CONF_KELVIN_END,
     CONF_KELVIN_START,
     CONF_LIGHTS,
@@ -52,6 +53,22 @@ def last_occurrence(now: datetime, at: str) -> datetime:
 
 
 @dataclass(frozen=True)
+class Values:
+    """Brightness and color temperature, at the start and at the end."""
+
+    brightness: tuple[float, float]
+    kelvin: tuple[float, float]
+
+    @classmethod
+    def from_data(cls, data: Mapping[str, Any]) -> Values:
+        """Create from stored settings."""
+        return cls(
+            (data[CONF_BRIGHTNESS_START], data[CONF_BRIGHTNESS_END]),
+            (data[CONF_KELVIN_START], data[CONF_KELVIN_END]),
+        )
+
+
+@dataclass(frozen=True)
 class Period:
     """A part of the day in which lights move from one setting to another."""
 
@@ -59,8 +76,8 @@ class Period:
     lights: tuple[str, ...]
     start: int
     duration: int
-    brightness: tuple[float, float]
-    kelvin: tuple[float, float]
+    shared: Values
+    individual: Mapping[str, Values]
 
     @classmethod
     def from_data(cls, name: str, data: Mapping[str, Any]) -> Period:
@@ -71,15 +88,18 @@ class Period:
             lights=tuple(data[CONF_LIGHTS]),
             start=start,
             duration=(seconds(data[CONF_END]) - start) % DAY,
-            brightness=(data[CONF_BRIGHTNESS_START], data[CONF_BRIGHTNESS_END]),
-            kelvin=(data[CONF_KELVIN_START], data[CONF_KELVIN_END]),
+            shared=Values.from_data(data),
+            individual={
+                light: Values.from_data(values)
+                for light, values in data.get(CONF_INDIVIDUAL, {}).items()
+            },
         )
 
     def elapsed(self, now: datetime) -> int:
         """Return the seconds since this period last started."""
         return (seconds(now) - self.start) % DAY
 
-    def values(self, now: datetime) -> tuple[float, float, bool]:
+    def values(self, light: str, now: datetime) -> tuple[float, float, bool]:
         """Return brightness, color temperature and if the end is reached.
 
         After its end time a period keeps its end values until another one starts.
@@ -87,9 +107,11 @@ class Period:
         elapsed = self.elapsed(now)
         done = elapsed >= self.duration
         progress = 1 if done else elapsed / self.duration
+        values = self.individual.get(light, self.shared)
+        brightness, kelvin = values.brightness, values.kelvin
         return (
-            self.brightness[0] + (self.brightness[1] - self.brightness[0]) * progress,
-            self.kelvin[0] + (self.kelvin[1] - self.kelvin[0]) * progress,
+            brightness[0] + (brightness[1] - brightness[0]) * progress,
+            kelvin[0] + (kelvin[1] - kelvin[0]) * progress,
             done,
         )
 

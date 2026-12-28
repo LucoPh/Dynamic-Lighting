@@ -17,6 +17,13 @@ CONF_BRIGHTNESS_END = "brightness_end"
 CONF_KELVIN_START = "kelvin_start"
 CONF_KELVIN_END = "kelvin_end"
 CONF_ADD_ANOTHER = "add_another"
+CONF_CUSTOMIZE = "customize_lights"
+
+# Lights with their own values within a period
+CONF_INDIVIDUAL = "individual"
+CONF_LIGHT = "light"
+CONF_OWN_VALUES = "own_values"
+CONF_ANOTHER_LIGHT = "another_light"
 
 # Night mode
 CONF_NIGHT_MODE = "night_mode"

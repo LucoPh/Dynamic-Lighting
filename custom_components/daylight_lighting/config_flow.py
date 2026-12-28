@@ -8,6 +8,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.config_entries import (
+    SOURCE_USER,
     ConfigEntry,
     ConfigFlow,
     ConfigFlowResult,
@@ -22,15 +23,19 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_ADD_ANOTHER,
+    CONF_ANOTHER_LIGHT,
     CONF_BRIGHTNESS_END,
     CONF_BRIGHTNESS_MARGIN,
     CONF_BRIGHTNESS_START,
+    CONF_CUSTOMIZE,
     CONF_DIMMING_CURVE,
     CONF_END,
+    CONF_INDIVIDUAL,
     CONF_KEEP_MANUAL,
     CONF_KELVIN_END,
     CONF_KELVIN_MARGIN,
     CONF_KELVIN_START,
+    CONF_LIGHT,
     CONF_LIGHTS,
     CONF_LUMENS,
     CONF_NAME,
@@ -40,6 +45,7 @@ from .const import (
     CONF_NIGHT_MODE,
     CONF_NIGHT_START,
     CONF_NIGHT_TRIGGERS,
+    CONF_OWN_VALUES,
     CONF_RESET_TIME,
     CONF_START,
     DEFAULT_OPTIONS,
@@ -71,6 +77,14 @@ PERCENT = _number(1, 100, 1, "%")
 KELVIN = _number(2000, 6500, 50, "K")
 TIME = selector.TimeSelector()
 
+VALUES = {
+    vol.Required(CONF_BRIGHTNESS_START): PERCENT,
+    vol.Required(CONF_BRIGHTNESS_END): PERCENT,
+    vol.Required(CONF_KELVIN_START): KELVIN,
+    vol.Required(CONF_KELVIN_END): KELVIN,
+}
+VALUE_KEYS = [str(key) for key in VALUES]
+
 PERIOD_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_NAME): selector.TextSelector(),
@@ -79,13 +93,20 @@ PERIOD_SCHEMA = vol.Schema(
         ),
         vol.Required(CONF_START): TIME,
         vol.Required(CONF_END): TIME,
-        vol.Required(CONF_BRIGHTNESS_START): PERCENT,
-        vol.Required(CONF_BRIGHTNESS_END): PERCENT,
-        vol.Required(CONF_KELVIN_START): KELVIN,
-        vol.Required(CONF_KELVIN_END): KELVIN,
+        **VALUES,
     }
 )
-SETUP_PERIOD_SCHEMA = PERIOD_SCHEMA.extend(
+ADD_PERIOD_SCHEMA = PERIOD_SCHEMA.extend(
+    {vol.Required(CONF_CUSTOMIZE): selector.BooleanSelector()}
+)
+LIGHT_VALUES_SCHEMA = vol.Schema(
+    {
+        vol.Required(CONF_OWN_VALUES): selector.BooleanSelector(),
+        **VALUES,
+        vol.Required(CONF_ANOTHER_LIGHT): selector.BooleanSelector(),
+    }
+)
+SETUP_PERIOD_SCHEMA = ADD_PERIOD_SCHEMA.extend(
     {vol.Required(CONF_ADD_ANOTHER): selector.BooleanSelector()}
 )
 NIGHT_SCHEMA = vol.Schema(
@@ -148,8 +169,9 @@ SECOND_PERIOD = {
 def _next_period(previous: Mapping[str, Any] | None) -> dict[str, Any]:
     """Suggest a period that carries on where the previous one ended."""
     if previous is None:
-        return dict(FIRST_PERIOD)
+        return {**FIRST_PERIOD, CONF_CUSTOMIZE: False}
     return {
+        CONF_CUSTOMIZE: False,
         CONF_LIGHTS: previous[CONF_LIGHTS],
         CONF_START: previous[CONF_END],
         CONF_BRIGHTNESS_START: previous[CONF_BRIGHTNESS_END],
@@ -191,6 +213,7 @@ def _clean_period(
     """Return the name, the data and any errors."""
     data = {**user_input}
     data.pop(CONF_ADD_ANOTHER, None)
+    data.pop(CONF_CUSTOMIZE, None)
     name = data.pop(CONF_NAME).strip()
     data[CONF_LIGHTS] = _individual_lights(hass, data[CONF_LIGHTS])
     errors = {}
@@ -235,7 +258,74 @@ def _clean_lumens(fields: dict[str, str], user_input: dict[str, Any]) -> dict[st
     }
 
 
-class DaylightConfigFlow(ConfigFlow, domain=DOMAIN):
+class _IndividualLights:
+    """Forms that give a light its own values within a period.
+
+    Used while adding a period and while changing one, so it works on
+    self._period and calls _individual_done at the end.
+    """
+
+    _period: dict[str, Any]
+    _light: str
+
+    async def _individual_done(self) -> Any:
+        raise NotImplementedError
+
+    def _light_name(self, light: str) -> str:
+        state = self.hass.states.get(light)
+        return state.name if state else light
+
+    async def async_step_light(self, user_input: dict[str, Any] | None = None) -> Any:
+        """Choose a light."""
+        if user_input is not None:
+            self._light = user_input[CONF_LIGHT]
+            return await self.async_step_light_values()
+        individual = self._period.get(CONF_INDIVIDUAL, {})
+        return self.async_show_form(
+            step_id="light",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_LIGHT): selector.EntitySelector(
+                        selector.EntitySelectorConfig(
+                            include_entities=self._period[CONF_LIGHTS]
+                        )
+                    )
+                }
+            ),
+            description_placeholders={
+                "individual": ", ".join(map(self._light_name, individual)) or "-"
+            },
+        )
+
+    async def async_step_light_values(
+        self, user_input: dict[str, Any] | None = None
+    ) -> Any:
+        """Set the values of the chosen light."""
+        individual = dict(self._period.get(CONF_INDIVIDUAL, {}))
+        if user_input is not None:
+            individual.pop(self._light, None)
+            if user_input[CONF_OWN_VALUES]:
+                individual[self._light] = {x: user_input[x] for x in VALUE_KEYS}
+            self._period = {**self._period, CONF_INDIVIDUAL: individual}
+            if user_input[CONF_ANOTHER_LIGHT]:
+                return await self.async_step_light()
+            return await self._individual_done()
+        values = individual.get(self._light, self._period)
+        return self.async_show_form(
+            step_id="light_values",
+            data_schema=self.add_suggested_values_to_schema(
+                LIGHT_VALUES_SCHEMA,
+                {
+                    CONF_OWN_VALUES: True,
+                    **{x: values[x] for x in VALUE_KEYS},
+                    CONF_ANOTHER_LIGHT: False,
+                },
+            ),
+            description_placeholders={"light": self._light_name(self._light)},
+        )
+
+
+class DaylightConfigFlow(_IndividualLights, ConfigFlow, domain=DOMAIN):
     """First setup: periods, then night mode, then bulbs."""
 
     VERSION = 1
@@ -244,6 +334,8 @@ class DaylightConfigFlow(ConfigFlow, domain=DOMAIN):
         """Initialize."""
         self._periods: list[ConfigSubentryData] = []
         self._options: dict[str, Any] = {}
+        self._name = ""
+        self._add_another = False
 
     @staticmethod
     @callback
@@ -273,17 +365,11 @@ class DaylightConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             name, data, errors = _clean_period(self.hass, user_input)
             if not errors:
-                self._periods.append(
-                    ConfigSubentryData(
-                        data=data,
-                        subentry_type=SUBENTRY_PERIOD,
-                        title=name,
-                        unique_id=None,
-                    )
-                )
-                if not user_input[CONF_ADD_ANOTHER]:
-                    return await self.async_step_night()
-                user_input = None
+                self._name, self._period = name, data
+                self._add_another = user_input[CONF_ADD_ANOTHER]
+                if user_input[CONF_CUSTOMIZE]:
+                    return await self.async_step_light()
+                return await self._individual_done()
 
         if user_input is None:
             previous = self._periods[-1]["data"] if self._periods else None
@@ -301,6 +387,20 @@ class DaylightConfigFlow(ConfigFlow, domain=DOMAIN):
                 "added": ", ".join(x["title"] for x in self._periods) or "-"
             },
         )
+
+    async def _individual_done(self) -> ConfigFlowResult:
+        """Keep the period and continue."""
+        self._periods.append(
+            ConfigSubentryData(
+                data=self._period,
+                subentry_type=SUBENTRY_PERIOD,
+                title=self._name,
+                unique_id=None,
+            )
+        )
+        if self._add_another:
+            return await self.async_step_period()
+        return await self.async_step_night()
 
     async def async_step_night(
         self, user_input: dict[str, Any] | None = None
@@ -340,8 +440,10 @@ class DaylightConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
 
-class PeriodSubentryFlow(ConfigSubentryFlow):
+class PeriodSubentryFlow(_IndividualLights, ConfigSubentryFlow):
     """Add or change a period."""
+
+    _name = ""
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -351,7 +453,10 @@ class PeriodSubentryFlow(ConfigSubentryFlow):
         if user_input is not None:
             name, data, errors = _clean_period(self.hass, user_input)
             if not errors:
-                return self.async_create_entry(title=name, data=data)
+                self._name, self._period = name, data
+                if user_input[CONF_CUSTOMIZE]:
+                    return await self.async_step_light()
+                return await self._individual_done()
         else:
             periods = [
                 subentry.data
@@ -359,31 +464,57 @@ class PeriodSubentryFlow(ConfigSubentryFlow):
                 if subentry.subentry_type == SUBENTRY_PERIOD
             ]
             user_input = _next_period(periods[-1] if periods else None)
-        return self._show("user", user_input, errors)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=self.add_suggested_values_to_schema(
+                ADD_PERIOD_SCHEMA, user_input
+            ),
+            errors=errors,
+        )
 
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Change a period."""
+        """Choose what to change."""
         subentry = self._get_reconfigure_subentry()
+        self._name, self._period = subentry.title, dict(subentry.data)
+        return self.async_show_menu(
+            step_id="reconfigure", menu_options=["period", "light"]
+        )
+
+    async def async_step_period(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Change the period itself."""
         errors: dict[str, str] = {}
         if user_input is not None:
             name, data, errors = _clean_period(self.hass, user_input)
             if not errors:
-                return self.async_update_and_abort(
-                    self._get_entry(), subentry, title=name, data=data
-                )
+                individual = self._period.get(CONF_INDIVIDUAL, {})
+                data[CONF_INDIVIDUAL] = {
+                    light: values
+                    for light, values in individual.items()
+                    if light in data[CONF_LIGHTS]
+                }
+                self._name, self._period = name, data
+                return await self._individual_done()
         else:
-            user_input = {CONF_NAME: subentry.title, **subentry.data}
-        return self._show("reconfigure", user_input, errors)
-
-    def _show(
-        self, step_id: str, values: dict[str, Any], errors: dict[str, str]
-    ) -> SubentryFlowResult:
+            user_input = {CONF_NAME: self._name, **self._period}
         return self.async_show_form(
-            step_id=step_id,
-            data_schema=self.add_suggested_values_to_schema(PERIOD_SCHEMA, values),
+            step_id="period",
+            data_schema=self.add_suggested_values_to_schema(PERIOD_SCHEMA, user_input),
             errors=errors,
+        )
+
+    async def _individual_done(self) -> SubentryFlowResult:
+        """Save."""
+        if self.source == SOURCE_USER:
+            return self.async_create_entry(title=self._name, data=self._period)
+        return self.async_update_and_abort(
+            self._get_entry(),
+            self._get_reconfigure_subentry(),
+            title=self._name,
+            data=self._period,
         )
 
 

@@ -24,8 +24,8 @@ Nothing has to be added to `configuration.yaml`.
 
 Open **Settings > Devices & services > Daylight Lighting**.
 
-- **Add period** adds a period. Use the menu or gear next to a period to change
-  or delete it.
+- **Add period** adds a period. The gear next to a period changes the period, or the
+  values of individual lights in it. Its menu deletes it.
 - The gear of the integration itself opens night mode, manual changes and
   matching bulbs.
 
@@ -35,6 +35,8 @@ Open **Settings > Devices & services > Daylight Lighting**.
   values. Afterwards they keep the end values until their next period starts.
   If periods overlap, the one that started last wins. The same start and end time
   means the lights go to the end values straight away.
+- **Individual lights.** Within a period, any light can have its own brightness and
+  color temperature. Those values are used as they are, without matching by lumens.
 - **Lights that are off stay off.** They get the right setting when switched on.
 - **Night mode** is one fixed setting between two times, either every night or
   only after you press a button. It ends by itself at the end time.
