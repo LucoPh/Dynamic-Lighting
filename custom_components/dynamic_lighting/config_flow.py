@@ -43,6 +43,7 @@ from .const import (
     CONF_NIGHT_MODE,
     CONF_NIGHT_START,
     CONF_NIGHT_TRIGGERS,
+    CONF_REPLACES,
     CONF_RESET_TIME,
     CONF_START,
     CONF_USE,
@@ -52,6 +53,7 @@ from .const import (
     NIGHT_ALWAYS,
     NIGHT_OFF,
     NIGHT_SIGNAL,
+    OLD_DOMAIN,
     SUBENTRY_PERIOD,
 )
 from .schedule import clock, day_start, seconds
@@ -443,7 +445,7 @@ class _NightMode:
         )
 
 
-class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAIN):
+class DynamicConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAIN):
     """First setup: all times, the lights of each period, night mode and bulbs."""
 
     _night_back = "last_period"
@@ -469,7 +471,7 @@ class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAI
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
         """Return the form for later changes."""
-        return DaylightOptionsFlow()
+        return DynamicOptionsFlow()
 
     @classmethod
     @callback
@@ -482,8 +484,32 @@ class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAI
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Start with the times of all periods."""
+        """Start with the times, or with the settings from before the new name."""
+        if self.hass.config_entries.async_entries(OLD_DOMAIN):
+            return self.async_show_menu(
+                step_id="user", menu_options=["take_over", "times"]
+            )
         return await self.async_step_times()
+
+    async def async_step_take_over(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Copy the old settings. The old entry is removed once we are set up."""
+        old = self.hass.config_entries.async_entries(OLD_DOMAIN)[0]
+        return self.async_create_entry(
+            title=NAME,
+            data={CONF_REPLACES: old.entry_id},
+            options=dict(old.options),
+            subentries=[
+                ConfigSubentryData(
+                    data=dict(subentry.data),
+                    subentry_type=subentry.subentry_type,
+                    title=subentry.title,
+                    unique_id=subentry.unique_id,
+                )
+                for subentry in old.subentries.values()
+            ],
+        )
 
     async def async_step_times(
         self, user_input: dict[str, Any] | None = None
@@ -610,9 +636,10 @@ class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAI
         return self._create({})
 
     def _create(self, lumens: dict[str, Any]) -> ConfigFlowResult:
+        old = self.hass.config_entries.async_entries(OLD_DOMAIN)
         return self.async_create_entry(
             title=NAME,
-            data={},
+            data={CONF_REPLACES: old[0].entry_id} if old else {},
             options={
                 **DEFAULT_OPTIONS,
                 CONF_RESET_TIME: self._day_start(),
@@ -762,7 +789,7 @@ class PeriodSubentryFlow(_IndividualLights, ConfigSubentryFlow):
         return await self.async_step_reconfigure()
 
 
-class DaylightOptionsFlow(_NightMode, OptionsFlow):
+class DynamicOptionsFlow(_NightMode, OptionsFlow):
     """Change everything that is not a period. Every screen returns to the menu."""
 
     _night_back = "init"

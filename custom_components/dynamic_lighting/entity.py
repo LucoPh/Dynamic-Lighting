@@ -7,16 +7,16 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, NAME
-from .controller import DaylightController
+from .controller import DynamicController
 
 
-class DaylightEntity(Entity):
+class DynamicEntity(Entity):
     """An entity that follows the controller."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
 
-    def __init__(self, controller: DaylightController, key: str) -> None:
+    def __init__(self, controller: DynamicController, key: str) -> None:
         """Initialize."""
         self.controller = controller
         self._attr_translation_key = key

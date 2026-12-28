@@ -15,8 +15,8 @@ With [HACS](https://hacs.xyz):
 5. Go to **Settings > Devices & services > Add integration** and choose
    **Dynamic Lighting**.
 
-Without HACS: copy the folder `custom_components/daylight_lighting` to
-`/config/custom_components/daylight_lighting`, then continue at step 4.
+Without HACS: copy the folder `custom_components/dynamic_lighting` to
+`/config/custom_components/dynamic_lighting`, then continue at step 4.
 
 Nothing has to be added to `configuration.yaml`.
 
@@ -59,9 +59,19 @@ Open **Settings > Devices & services > Dynamic Lighting**.
 | `sensor.dynamic_lighting_current_period` | Active period, with the setting of each light |
 | `sensor.dynamic_lighting_manual_lights` | Lights you changed by hand |
 
-This integration was called Daylight Lighting before version 1.5. If you set it up
-back then, its entities still start with `daylight_lighting`. The folder is also still
-called `daylight_lighting`, so that existing settings keep working.
+## Coming from Daylight Lighting
+
+Before version 2, this integration was called Daylight Lighting. To switch:
+
+1. Restart Home Assistant, so that HACS looks for the new folder.
+2. In HACS, choose **Update information**, update, and restart again.
+3. Add the integration **Dynamic Lighting** and choose **Take over my settings**.
+   This removes the old one from Home Assistant.
+   If the name is in the list twice, one of them is the old one. It says that only
+   one configuration is allowed. Choose the other.
+4. Its entities now start with `dynamic_lighting`. Change them in your automations
+   and dashboards.
+5. Delete the old folder `/config/custom_components/daylight_lighting`.
 
 ## Remove
 

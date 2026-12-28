@@ -8,7 +8,7 @@ from homeassistant.helpers import translation
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-D = "daylight_lighting"
+D = "dynamic_lighting"
 A, B, C, X = "light.a", "light.b", "light.c", "light.white"
 SW, NS = "switch.dynamic_lighting_automatic_adjustment", "switch.dynamic_lighting_night_mode"
 MAN, CUR, RST = "sensor.dynamic_lighting_manual_lights", "sensor.dynamic_lighting_current_period", "button.dynamic_lighting_reset_manual_changes"
@@ -350,14 +350,39 @@ async def test_back_in_settings(hass, env):
     assert r["step_id"] == "reconfigure" and r["description_placeholders"]["name"] == "Late"
     r = await sf.async_configure(fid, {"next_step_id": "done"}); assert r["reason"] == "done"
 
-async def test_renamed(hass, env):
-    """Settings and entities from before the new name keep working."""
-    from homeassistant.helpers import device_registry as dr, entity_registry as er
-    entry = await install(hass); assert entry.title == "Dynamic Lighting"; env.take()
-    subs = {k: v.data for k, v in entry.subentries.items()}
-    reg = er.async_get(hass); reg.async_update_entity(NS, new_entity_id="switch.daylight_lighting_night_mode")
-    hass.config_entries.async_update_entry(entry, title="Daylight Lighting"); await hass.async_block_till_done()
-    assert entry.title == "Dynamic Lighting" and entry.state is config_entries.ConfigEntryState.LOADED
-    assert {k: v.data for k, v in entry.subentries.items()} == subs
-    assert hass.states.get("switch.daylight_lighting_night_mode").state == "off" and hass.states.get(NS) is None
-    assert [d.name for d in dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)] == ["Dynamic Lighting"]
+@pytest.mark.parametrize("found", [True, False])
+async def test_take_over(hass, env, found, monkeypatch):
+    """Settings of the previous name are taken over, also if its folder is gone."""
+    from homeassistant.helpers import entity_registry as er
+    from pytest_homeassistant_custom_component.common import MockConfigEntry, MockModule, mock_integration, mock_platform
+    unloaded = []
+    if found:
+        async def setup(hass, entry): return True
+        async def unload(hass, entry): unloaded.append(1); return True
+        mock_integration(hass, MockModule("daylight_lighting", async_setup_entry=setup, async_unload_entry=unload)); mock_platform(hass, "daylight_lighting.config_flow", None)
+        class OldFlow(config_entries.ConfigFlow): VERSION = 1
+        monkeypatch.setitem(config_entries.HANDLERS, "daylight_lighting", OldFlow)
+    period = {"lights": [A, B], "start": "06:00:00", "end": "18:00:00", "individual": {B: _v(40, 40, 3000, 3000)}} | _v(90, 90, 4000, 4000)
+    old = MockConfigEntry(domain="daylight_lighting", title="Dynamic Lighting", options={"night_mode": "always", "night_start": "23:00:00", "night_end": "05:00:00", "night_brightness": 7},
+        subentries_data=[{"data": period, "subentry_type": "period", "title": "Day", "unique_id": None}])
+    old.add_to_hass(hass); await hass.config_entries.async_setup(old.entry_id); await hass.async_block_till_done()
+    if found: assert old.state is config_entries.ConfigEntryState.LOADED, (old.state, old.reason)
+    er.async_get(hass).async_get_or_create("switch", "daylight_lighting", "x", config_entry=old)
+    r = await hass.config_entries.flow.async_init(D, context={"source": "user"}); assert r["type"] is F.MENU
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"next_step_id": "take_over"}); await hass.async_block_till_done()
+    new = r["result"]; assert new.state is config_entries.ConfigEntryState.LOADED and new.data == {}
+    assert dict(new.options) == dict(old.options) and [(s.title, dict(s.data)) for s in new.subentries.values()] == [("Day", period)]
+    assert not hass.config_entries.async_entries("daylight_lighting") and bool(unloaded) == found
+    assert not [e for e in er.async_get(hass).entities.values() if e.platform == "daylight_lighting"]
+    assert sorted(env.take()) == [(A, 90, 4000, 10), (B, 40, 3000, 10)] and hass.states.get(CUR).state == "Day"
+    assert await hass.config_entries.async_reload(new.entry_id)
+
+async def test_start_from_scratch(hass, env):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    MockConfigEntry(domain="daylight_lighting").add_to_hass(hass); fl = hass.config_entries.flow
+    r = await fl.async_init(D, context={"source": "user"}); fid = r["flow_id"]
+    r = await fl.async_configure(fid, {"next_step_id": "times"}); r = await fl.async_configure(fid, _times(r))
+    r = await fl.async_configure(fid, _sug(r) | {"lights": [A]}); r = await fl.async_configure(fid, _sug(r))
+    r = await fl.async_configure(fid, {"next_step_id": "night_off"}); assert hass.config_entries.async_entries("daylight_lighting")
+    r = await fl.async_configure(fid, {"next_step_id": "finish"}); await hass.async_block_till_done()
+    assert not hass.config_entries.async_entries("daylight_lighting") and r["result"].data == {} and len(r["result"].subentries) == 2

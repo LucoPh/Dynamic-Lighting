@@ -9,14 +9,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
-from . import DaylightConfigEntry
-from .entity import DaylightEntity
+from . import DynamicConfigEntry
+from .entity import DynamicEntity
 from .schedule import active_period
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: DaylightConfigEntry,
+    entry: DynamicConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the sensors."""
@@ -29,7 +29,7 @@ async def async_setup_entry(
     )
 
 
-class CurrentPeriodSensor(DaylightEntity, SensorEntity):
+class CurrentPeriodSensor(DynamicEntity, SensorEntity):
     """Which period is active, and what each light should be set to."""
 
     _unrecorded_attributes = frozenset({"lights"})
@@ -61,7 +61,7 @@ class CurrentPeriodSensor(DaylightEntity, SensorEntity):
         return {"lights": lights}
 
 
-class ManualLightsSensor(DaylightEntity, SensorEntity):
+class ManualLightsSensor(DynamicEntity, SensorEntity):
     """How many lights were changed by hand."""
 
     @property

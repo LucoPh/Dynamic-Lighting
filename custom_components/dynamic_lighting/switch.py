@@ -8,25 +8,25 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import DaylightConfigEntry
+from . import DynamicConfigEntry
 from .const import CONF_NIGHT_MODE, NIGHT_SIGNAL
-from .entity import DaylightEntity
+from .entity import DynamicEntity
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: DaylightConfigEntry,
+    entry: DynamicConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the switches."""
     controller = entry.runtime_data
-    entities: list[DaylightEntity] = [EnabledSwitch(controller, "enabled")]
+    entities: list[DynamicEntity] = [EnabledSwitch(controller, "enabled")]
     if controller.options[CONF_NIGHT_MODE] == NIGHT_SIGNAL:
         entities.append(NightSwitch(controller, "night_mode"))
     async_add_entities(entities)
 
 
-class EnabledSwitch(DaylightEntity, SwitchEntity):
+class EnabledSwitch(DynamicEntity, SwitchEntity):
     """Pause and resume."""
 
     @property
@@ -43,7 +43,7 @@ class EnabledSwitch(DaylightEntity, SwitchEntity):
         await self.controller.async_set_enabled(False)
 
 
-class NightSwitch(DaylightEntity, SwitchEntity):
+class NightSwitch(DynamicEntity, SwitchEntity):
     """Night mode until the end of the night."""
 
     @property

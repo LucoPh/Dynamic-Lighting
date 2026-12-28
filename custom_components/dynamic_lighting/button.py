@@ -6,20 +6,20 @@ from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import DaylightConfigEntry
-from .entity import DaylightEntity
+from . import DynamicConfigEntry
+from .entity import DynamicEntity
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: DaylightConfigEntry,
+    entry: DynamicConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     """Add the button."""
     async_add_entities([ResetButton(entry.runtime_data, "reset_manual")])
 
 
-class ResetButton(DaylightEntity, ButtonEntity):
+class ResetButton(DynamicEntity, ButtonEntity):
     """Hand manual lights back to the schedule."""
 
     async def async_press(self) -> None:

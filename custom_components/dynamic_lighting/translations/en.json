@@ -1,6 +1,14 @@
 {
   "config": {
     "step": {
+      "user": {
+        "title": "Dynamic Lighting",
+        "description": "You still have the settings of the previous version of this integration. Take them over to continue where you were.\n\nEither way, the previous version is removed when you finish, because both would adjust the same lights.",
+        "menu_options": {
+          "take_over": "Take over my settings",
+          "times": "Start from scratch"
+        }
+      },
       "times": {
         "title": "Your periods",
         "description": "Choose the times at which your lights should change. You set the lights and their values for each period on the next screens.\n\nAfter a period ends, its lights keep their last values until their next period starts. Open the lines below for more periods.",

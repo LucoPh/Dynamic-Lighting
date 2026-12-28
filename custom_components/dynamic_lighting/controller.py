@@ -100,7 +100,7 @@ class Sent:
     timestamp: float
 
 
-class DaylightController:
+class DynamicController:
     """Adjust the lights and keep track of manual changes."""
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
