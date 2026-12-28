@@ -69,7 +69,7 @@ DEFAULT_OPTIONS = {
 # Seconds
 TRANSITION = 10
 TRANSITION_TURNED_ON = 1
-SETTLE = 15  # time a light gets to finish our own change
+SETTLE = 5  # time a light gets to report our own change, after the transition
 NIGHT_HOLD = 10  # after the bedside button, wait for lights to go off
 
 # Smallest step worth sending, so a bridge is not flooded with commands

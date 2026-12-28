@@ -35,7 +35,13 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
 )
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -104,6 +110,15 @@ class Sent:
     kelvin: int | None
     source: str
     timestamp: float
+    transition: int = TRANSITION
+
+
+def _current(state: State) -> tuple[float, int | None]:
+    """Return the brightness in percent and the color temperature of a light."""
+    return (
+        (state.attributes.get(ATTR_BRIGHTNESS) or 0) / 255 * 100,
+        state.attributes.get(ATTR_COLOR_TEMP_KELVIN),
+    )
 
 
 class DynamicController:
@@ -128,6 +143,8 @@ class DynamicController:
         self.night_since: datetime | None = None
         self.manual: set[str] = set()
         self._sent: dict[str, Sent] = {}
+        # Brightness and color temperature just before we sent something
+        self._before: dict[str, tuple[float, int | None]] = {}
         # Lights that are off: what they are ready for, and which accept it
         self._prepared: dict[str, Target] = {}
         self._allowed: set[str] = set()
@@ -325,8 +342,13 @@ class DynamicController:
             elif light in self._checks or not self._worth_sending(light, target):
                 # A change is being looked at (it may be manual), or too small
                 continue
+            self._before[light] = _current(state)
             self._sent[light] = Sent(
-                target.brightness, target.kelvin, target.source, now.timestamp()
+                target.brightness,
+                target.kelvin,
+                target.source,
+                now.timestamp(),
+                transition,
             )
             calls.append(self._async_set(light, target, transition))
         if calls:
@@ -414,6 +436,8 @@ class DynamicController:
         light = event.data["entity_id"]
         old, new = event.data["old_state"], event.data["new_state"]
         if new is None or new.state != STATE_ON:
+            if light in self._checks and new is not None and new.state == STATE_OFF:
+                self._check_switched_off(light, old)
             self._cancel_check(light)
             if light in self.options[CONF_PREPARE]:
                 if new is None or new.state != STATE_OFF:
@@ -448,12 +472,22 @@ class DynamicController:
         # Our own change also ends up here. Let it finish, then compare.
         if (sent := self._sent.get(light)) is None:
             return
-        delay = max(1.0, sent.timestamp + SETTLE - dt_util.now().timestamp())
+        delay = max(
+            1.0, sent.timestamp + sent.transition + SETTLE - dt_util.now().timestamp()
+        )
 
+        self._check_later(light, delay)
+
+    @callback
+    def _check_later(self, light: str, delay: float) -> None:
         @callback
         def check(_now: datetime) -> None:
             self._checks.pop(light, None)
-            self._check_manual(light)
+            state = self.hass.states.get(light)
+            if state and dt_util.now().timestamp() - state.last_updated.timestamp() < 1:
+                self._check_later(light, 1)  # still changing
+            else:
+                self._check_manual(light)
 
         self._checks[light] = async_call_later(self.hass, delay, check)
 
@@ -469,26 +503,63 @@ class DynamicController:
         sent = self._sent.get(light)
         if state is None or state.state != STATE_ON or sent is None:
             return
-        attrs = state.attributes
-        brightness = (attrs.get(ATTR_BRIGHTNESS) or 0) / 255 * 100
-        manual = (
-            abs(brightness - sent.brightness) > self.options[CONF_BRIGHTNESS_MARGIN]
-        )
-        if color_temp_supported(attrs.get(ATTR_SUPPORTED_COLOR_MODES) or []):
-            kelvin = attrs.get(ATTR_COLOR_TEMP_KELVIN)
-            if kelvin is not None and sent.kelvin is not None:
-                margin = self.options[CONF_KELVIN_MARGIN]
-                manual = manual or abs(kelvin - sent.kelvin) > margin
-            elif attrs.get(ATTR_COLOR_MODE) not in (
-                None,
-                ColorMode.UNKNOWN,
-                ColorMode.COLOR_TEMP,
-                ColorMode.BRIGHTNESS,
-            ):
-                manual = True
+        if self._differs(state, sent):
+            self._mark_manual(light)
+
+    @callback
+    def _check_switched_off(self, light: str, old: State | None) -> None:
+        """Decide now, because the light was switched off before the check."""
+        sent = self._sent.get(light)
+        if old is None or old.state != STATE_ON or sent is None:
+            return
+        now = dt_util.now().timestamp()
+        if now - old.last_updated.timestamp() < 1:
+            return  # probably reports of the light fading to off
+        if now - sent.timestamp > sent.transition:
+            manual = self._differs(old, sent)
+        else:
+            # It may still have been on its way to what we sent
+            manual = sent.transition > TRANSITION_TURNED_ON and self._outside(
+                light, old, sent
+            )
         if manual:
-            self.manual.add(light)
-            self._updated()
+            self._mark_manual(light)
+
+    @callback
+    def _mark_manual(self, light: str) -> None:
+        self.manual.add(light)
+        self._updated()
+
+    def _outside(self, light: str, state: State, sent: Sent) -> bool:
+        """Return if a light is not between where it was and what we sent."""
+        brightness, kelvin = _current(state)
+        old_brightness, old_kelvin = self._before.get(light, (brightness, kelvin))
+        margin = self.options[CONF_BRIGHTNESS_MARGIN]
+        low, high = sorted((old_brightness, sent.brightness))
+        if not low - margin <= brightness <= high + margin:
+            return True
+        if kelvin is None or old_kelvin is None or sent.kelvin is None:
+            return False
+        margin = self.options[CONF_KELVIN_MARGIN]
+        low, high = sorted((old_kelvin, sent.kelvin))
+        return not low - margin <= kelvin <= high + margin
+
+    def _differs(self, state: State, sent: Sent) -> bool:
+        """Return if a light is not at what we sent."""
+        brightness, kelvin = _current(state)
+        if abs(brightness - sent.brightness) > self.options[CONF_BRIGHTNESS_MARGIN]:
+            return True
+        attrs = state.attributes
+        if not color_temp_supported(attrs.get(ATTR_SUPPORTED_COLOR_MODES) or []):
+            return False
+        if kelvin is not None and sent.kelvin is not None:
+            return abs(kelvin - sent.kelvin) > self.options[CONF_KELVIN_MARGIN]
+        return attrs.get(ATTR_COLOR_MODE) not in (
+            None,
+            ColorMode.UNKNOWN,
+            ColorMode.COLOR_TEMP,
+            ColorMode.BRIGHTNESS,
+        )
 
     @callback
     def _clear_manual(self) -> None:

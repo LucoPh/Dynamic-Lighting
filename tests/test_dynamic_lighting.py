@@ -484,3 +484,36 @@ async def test_prepare_without_zigbee2mqtt(hass, env):
     entry = await install(hass); o = hass.config_entries.options
     r = await o.async_init(entry.entry_id); r = await o.async_configure(r["flow_id"], {"next_step_id": "prepare"}); assert r["step_id"] == "prepare_none"
     r = await o.async_configure(r["flow_id"], {"next_step_id": "init"}); assert r["step_id"] == "init"
+
+async def test_changed_and_quickly_off(hass, env, z2m):
+    """A change by hand counts, also if the light is switched off right after it."""
+    e = env; entry = await install(hass)
+    for s in list(entry.subentries.values()): hass.config_entries.async_update_subentry(entry, s, data={**s.data, "lights": [L_]})
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "prepare": [L_]}); await hass.async_block_till_done()
+    async def lamp(state, b=100, ct=222):
+        z2m.state("lamp", **({"state": "ON", "brightness": round(b * 2.54), "color_temp": ct, "color_mode": "color_temp"} if state == "ON" else {"state": "OFF"})); await hass.async_block_till_done()
+    async def cycle(day, hm, wait, b, before_off, ct=222):
+        """Switch on, change by hand after a while, and switch off."""
+        await e.at(day, hm); await lamp("ON"); await e.plus(wait); await lamp("ON", b, ct); await e.plus(before_off); await lamp("OFF"); z2m.take(); await e.plus(6)
+        return e.manual(), z2m.take()
+    # long after our last command, off within the second that the check takes... and a bit later
+    for n, (wait, before_off) in enumerate(((120, 1), (120, 3), (3, 1), (3, 2), (10, 2))):
+        m, sent = await cycle(28, f"12:{n * 5:02}", wait, 40, before_off); assert m == [L_] and sent == [], (wait, before_off, m, sent)
+        # it keeps its value when switched on again
+        await lamp("ON", 40); assert z2m.take() == []; await lamp("OFF")
+        await e.call("button", "press", RST); await e.plus(6); assert e.manual() == []; z2m.take()
+    # not changed: prepared as before
+    m, sent = await cycle(28, "13:00", 30, 100, 3); assert m == [] and all(p["state"] is None for _, p in sent) and sent
+    # only the color temperature
+    m, sent = await cycle(28, "13:10", 30, 100, 2, ct=400); assert m == [L_] and sent == []
+
+async def test_own_fade_and_quickly_off(hass, env):
+    """Our own change is not mistaken for one by hand when the light goes off halfway."""
+    e = env; await install(hass); await e.plus(30); await e.at(28, "22:30"); await e.plus(30); e.take()
+    hass.services.async_register("light", "turn_on", lambda call: None)
+    await e.at(29, "06:00"); await e.plus(3); e.put(A, b=60, k=3300); e.put(B, b=10, k=2300); await e.plus(3)   # A is halfway from 30 to 100, B was dimmed
+    e.put(A, "off"); e.put(B, "off"); await hass.async_block_till_done(); assert e.manual() == [B]
+    # fading to off: reports until the very end
+    await e.call("button", "press", RST); await e.plus(30); e.put(C, b=100); await e.plus(30); await e.call("button", "press", RST); await e.plus(30)
+    for b in (60, 30, 8): e.put(C, b=b); await hass.async_block_till_done(); await e.plus(0.3)
+    e.put(C, "off"); await hass.async_block_till_done(); assert C not in e.manual()
