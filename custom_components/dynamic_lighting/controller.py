@@ -89,6 +89,7 @@ from .const import (
     STEP_KELVIN,
     SUBENTRY_PERIOD,
     TRANSITION,
+    TRANSITION_RESET,
     TRANSITION_TURNED_ON,
 )
 from .prepare import async_allow, async_find_topic, async_prepare
@@ -630,7 +631,8 @@ class DynamicController:
         """Hand lights back to the schedule, all of them if none are given."""
         self._clear_manual(lights)
         self._updated()
-        await self.async_apply(lights, force=True)
+        # Somebody asked for this and is probably watching, so do not fade slowly
+        await self.async_apply(lights, force=True, transition=TRANSITION_RESET)
 
     @callback
     def async_set_manual(self, light: str) -> None:

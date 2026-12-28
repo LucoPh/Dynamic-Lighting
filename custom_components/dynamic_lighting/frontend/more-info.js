@@ -27,7 +27,7 @@ const STYLE = `
     stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
   }
   .dynamic-lighting-detail {
-    margin-top: -20px; text-align: center; font-size: 14px;
+    margin: -20px 0 24px; text-align: center; font-size: 14px;
     color: var(--secondary-text-color);
   }
 `;

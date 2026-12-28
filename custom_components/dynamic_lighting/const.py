@@ -73,6 +73,7 @@ DEFAULT_OPTIONS = {
 # Seconds
 TRANSITION = 10
 TRANSITION_TURNED_ON = 1
+TRANSITION_RESET = 1
 FADE_TO_OFF = 10  # a light that changes until it is off within this time was fading
 SETTLE = 5  # time a light gets to report our own change, after the transition
 NIGHT_HOLD = 10  # after the bedside button, wait for lights to go off

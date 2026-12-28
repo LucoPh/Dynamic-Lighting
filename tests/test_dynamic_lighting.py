@@ -549,7 +549,8 @@ async def test_who_changed_it(hass, env):
     hass.services.async_register("light", "turn_on", lambda call: None)
     await e.call("button", "press", RST)
     for l in (A, B, C): e.put(l, b=100)
-    await e.plus(30); await e.call("button", "press", RST); assert e.manual() == []; await e.plus(3)
+    await e.plus(30); await e.call("button", "press", RST); await e.plus(30)
+    await e.call("switch", "turn_off", SW); await e.call("switch", "turn_on", SW); assert e.manual() == []; await e.plus(3)
     put(A, Context(user_id="u"), b=60); put(B, b=60); put(C, b=5); await hass.async_block_till_done(); assert e.manual() == [A, C]
     await e.plus(15); await e.plus(2); assert e.manual() == [A, B, C]   # still at 60 when the fade is done
     # switching on by a user, followed by reports of the old value: not a change
@@ -571,7 +572,7 @@ async def test_reset_individual_lights(hass, env):
     for l in (A, B, C): e.put(l, b=40)
     await hass.async_block_till_done(); assert [sw(l).state for l in (A, B, C, X)] == ["off", "off", "off", "on"] and hass.states.get(MAN).attributes["names"] == ["A", "B", "C"]
     # one light
-    await e.call("switch", "turn_on", sw(A).entity_id); assert e.take() == [(A, 100, 4500, 10)] and e.manual() == [B, C] and sw(A).state == "on"
+    await e.call("switch", "turn_on", sw(A).entity_id); assert e.take() == [(A, 100, 4500, 1)] and e.manual() == [B, C] and sw(A).state == "on"
     # several, also as a group; the rest stays
     e.put(X, b=40); await hass.async_block_till_done()
     async def act(**d): await hass.services.async_call(D, "reset_manual", d, blocking=True); await hass.async_block_till_done()
