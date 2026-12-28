@@ -23,7 +23,6 @@ from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from .const import (
-    CONF_ADD_ANOTHER,
     CONF_BRIGHTNESS_END,
     CONF_BRIGHTNESS_MARGIN,
     CONF_BRIGHTNESS_START,
@@ -47,6 +46,7 @@ from .const import (
     CONF_NIGHT_TRIGGERS,
     CONF_RESET_TIME,
     CONF_START,
+    CONF_USE,
     DEFAULT_OPTIONS,
     DOMAIN,
     NIGHT_ALWAYS,
@@ -114,8 +114,14 @@ PERIOD_SCHEMA = vol.Schema(
 ADD_PERIOD_SCHEMA = PERIOD_SCHEMA.extend(
     {vol.Required(CONF_CUSTOMIZE): selector.BooleanSelector()}
 )
-SETUP_PERIOD_SCHEMA = ADD_PERIOD_SCHEMA.extend(
-    {vol.Required(CONF_ADD_ANOTHER): selector.BooleanSelector()}
+PERIOD_SETTINGS_SCHEMA = vol.Schema(
+    {
+        # Checked by us, so that going back is possible without lights
+        vol.Optional(CONF_LIGHTS): PERIOD_SCHEMA.schema[CONF_LIGHTS],
+        **VALUES,
+        vol.Required(CONF_CUSTOMIZE): selector.BooleanSelector(),
+        **GO_BACK,
+    }
 )
 NIGHT_VALUES = {
     vol.Required(CONF_NIGHT_BRIGHTNESS): PERCENT,
@@ -128,9 +134,8 @@ NIGHT_ALWAYS_SCHEMA = vol.Schema(
         **NIGHT_VALUES,
     }
 )
-NIGHT_SIGNAL_SCHEMA = vol.Schema(
+NIGHT_SIGNAL_SCHEMA = NIGHT_ALWAYS_SCHEMA.extend(
     {
-        **NIGHT_VALUES,
         vol.Optional(CONF_NIGHT_TRIGGERS): selector.EntitySelector(
             selector.EntitySelectorConfig(
                 domain=[
@@ -154,19 +159,19 @@ MANUAL_SCHEMA = vol.Schema(
     }
 )
 
-FIRST_PERIOD = {
-    CONF_NAME: "Day",
-    CONF_START: "06:00:00",
-    CONF_END: "18:00:00",
+# The first setup asks for this many periods on one screen. More can be added later.
+SLOTS = [f"period_{number}" for number in range(1, 7)]
+SUGGESTED_TIMES = {
+    "period_1": {CONF_NAME: "Day", CONF_START: "06:00:00", CONF_END: "18:00:00"},
+    "period_2": {CONF_NAME: "Evening", CONF_START: "18:00:00", CONF_END: "22:00:00"},
+}
+DAY_VALUES = {
     CONF_BRIGHTNESS_START: 100,
     CONF_BRIGHTNESS_END: 100,
     CONF_KELVIN_START: 4500,
     CONF_KELVIN_END: 4500,
 }
-SECOND_PERIOD = {
-    CONF_NAME: "Evening",
-    CONF_START: "18:00:00",
-    CONF_END: "22:00:00",
+EVENING_VALUES = {
     CONF_BRIGHTNESS_START: 100,
     CONF_BRIGHTNESS_END: 30,
     CONF_KELVIN_START: 4500,
@@ -179,20 +184,17 @@ def _go_back(user_input: dict[str, Any]) -> bool:
     return user_input.pop(CONF_GO_BACK, False)
 
 
-def _next_period(previous: Mapping[str, Any] | None, number: int) -> dict[str, Any]:
-    """Suggest a period that carries on where the previous one ended."""
+def _next_values(previous: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Suggest lights and values that carry on where the previous period ended."""
     if previous is None:
-        return {**FIRST_PERIOD, CONF_CUSTOMIZE: False}
+        return {**DAY_VALUES, CONF_CUSTOMIZE: False}
     return {
-        CONF_NAME: f"Period {number}",
-        CONF_CUSTOMIZE: False,
         CONF_LIGHTS: previous[CONF_LIGHTS],
-        CONF_START: previous[CONF_END],
-        CONF_END: clock(seconds(previous[CONF_END]) + 3600),
         CONF_BRIGHTNESS_START: previous[CONF_BRIGHTNESS_END],
         CONF_BRIGHTNESS_END: previous[CONF_BRIGHTNESS_END],
         CONF_KELVIN_START: previous[CONF_KELVIN_END],
         CONF_KELVIN_END: previous[CONF_KELVIN_END],
+        CONF_CUSTOMIZE: False,
     }
 
 
@@ -227,7 +229,6 @@ def _clean_period(
 ) -> tuple[str, dict[str, Any], dict[str, str]]:
     """Return the name, the data and any errors."""
     data = {**user_input}
-    data.pop(CONF_ADD_ANOTHER, None)
     data.pop(CONF_CUSTOMIZE, None)
     name = data.pop(CONF_NAME).strip()
     data[CONF_LIGHTS] = _individual_lights(hass, data[CONF_LIGHTS])
@@ -271,6 +272,33 @@ def _clean_lumens(fields: dict[str, str], user_input: dict[str, Any]) -> dict[st
         },
         CONF_DIMMING_CURVE: user_input[CONF_DIMMING_CURVE],
     }
+
+
+def _times_schema(times: Mapping[str, Mapping[str, Any]]) -> vol.Schema:
+    """Return a section for each period, open if it is used."""
+    fields: dict[Any, Any] = {}
+    for slot in SLOTS:
+        values = times.get(slot, {})
+        used = values.get(CONF_USE, False)
+        fields[vol.Required(slot)] = section(
+            vol.Schema(
+                {
+                    vol.Required(CONF_USE, default=used): selector.BooleanSelector(),
+                    **{
+                        vol.Optional(
+                            key, description={"suggested_value": values.get(key)}
+                        ): field
+                        for key, field in (
+                            (CONF_NAME, selector.TextSelector()),
+                            (CONF_START, TIME),
+                            (CONF_END, TIME),
+                        )
+                    },
+                }
+            ),
+            {"collapsed": not used},
+        )
+    return vol.Schema(fields)
 
 
 def _keep_individual(
@@ -355,9 +383,6 @@ class _NightMode:
     def _night_current(self) -> dict[str, Any]:
         raise NotImplementedError
 
-    def _day_start(self) -> str:
-        raise NotImplementedError
-
     async def async_step_night(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -399,7 +424,7 @@ class _NightMode:
     async def async_step_night_signal(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """After a button, until the day starts."""
+        """After a button, but only between two times."""
         if user_input is not None:
             if _go_back(user_input):
                 return await self.async_step_night()
@@ -415,12 +440,11 @@ class _NightMode:
             data_schema=self.add_suggested_values_to_schema(
                 NIGHT_SIGNAL_SCHEMA.extend(GO_BACK), self._night_current()
             ),
-            description_placeholders={"day_start": self._day_start()[:5]},
         )
 
 
 class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAIN):
-    """First setup: periods, then night mode, then bulbs."""
+    """First setup: all times, the lights of each period, night mode and bulbs."""
 
     _night_back = "last_period"
 
@@ -428,11 +452,18 @@ class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAI
 
     def __init__(self) -> None:
         """Initialize."""
-        self._periods: list[ConfigSubentryData] = []
-        self._night: dict[str, Any] = {}
-        self._name = ""
+        # Times and settings per slot, kept while going back and forth
+        self._times: dict[str, dict[str, Any]] = {
+            slot: {CONF_USE: True, **times} for slot, times in SUGGESTED_TIMES.items()
+        }
+        self._settings: dict[str, dict[str, Any]] = {}
+        self._index = 0
         self._period = {}
-        self._add_another = False
+        self._night: dict[str, Any] = {}
+
+    @property
+    def _slots(self) -> list[str]:
+        return [slot for slot in SLOTS if self._times.get(slot, {}).get(CONF_USE)]
 
     @staticmethod
     @callback
@@ -451,95 +482,111 @@ class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAI
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Start with the first period."""
-        return await self.async_step_period()
+        """Start with the times of all periods."""
+        return await self.async_step_times()
 
-    async def async_step_period(
+    async def async_step_times(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for a period, as often as wanted."""
+        """Ask when the periods are."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            if _go_back(user_input) and self._periods:
-                return self._edit_last_period(add_another=True)
-            name, data, errors = _clean_period(self.hass, user_input)
-            if errors:
-                return self._show_period(user_input, errors)
-            customize = user_input[CONF_CUSTOMIZE]
-            if customize:
-                # Filled in before, if we went back
-                data[CONF_INDIVIDUAL] = _keep_individual(self._period, data)
-            self._name, self._period = name, data
-            self._add_another = user_input[CONF_ADD_ANOTHER]
-            if customize:
-                return await self.async_step_lights()
-            return await self._individual_done()
-
-        self._period = {}
-        previous = self._periods[-1]["data"] if self._periods else None
-        values = _next_period(previous, len(self._periods) + 1)
-        if len(self._periods) == 1:
-            values.update(SECOND_PERIOD)
-        values[CONF_ADD_ANOTHER] = not self._periods
-        return self._show_period(values)
-
-    def _show_period(
-        self, values: dict[str, Any], errors: dict[str, str] | None = None
-    ) -> ConfigFlowResult:
-        schema = SETUP_PERIOD_SCHEMA
-        if self._periods:
-            schema = schema.extend(GO_BACK)
+            self._times = {slot: dict(times) for slot, times in user_input.items()}
+            used = [self._times[slot] for slot in self._slots]
+            for times in used:
+                times[CONF_NAME] = (times.get(CONF_NAME) or "").strip()
+            if not used:
+                errors["base"] = "no_periods"
+            elif not all(
+                times.get(key)
+                for times in used
+                for key in (CONF_NAME, CONF_START, CONF_END)
+            ):
+                errors["base"] = "incomplete"
+            else:
+                self._index = 0
+                return self._show_settings()
         return self.async_show_form(
-            step_id="period",
-            data_schema=self.add_suggested_values_to_schema(schema, values),
+            step_id="times", data_schema=_times_schema(self._times), errors=errors
+        )
+
+    async def async_step_settings(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask for the lights and values of one period."""
+        if user_input is None:
+            return self._show_settings()
+        if _go_back(user_input):
+            if self._index == 0:
+                return await self.async_step_times()
+            self._index -= 1
+            return self._show_settings()
+        customize = user_input.pop(CONF_CUSTOMIZE)
+        lights = _individual_lights(self.hass, user_input.get(CONF_LIGHTS, []))
+        if not lights:
+            return self._show_settings(
+                {**user_input, CONF_CUSTOMIZE: customize}, {CONF_LIGHTS: "no_lights"}
+            )
+        self._period = {**user_input, CONF_LIGHTS: lights}
+        if customize:
+            # Filled in before, if we went back
+            self._period[CONF_INDIVIDUAL] = _keep_individual(
+                self._settings.get(self._slots[self._index], {}), self._period
+            )
+            return await self.async_step_lights()
+        return await self._individual_done()
+
+    def _show_settings(
+        self,
+        values: dict[str, Any] | None = None,
+        errors: dict[str, str] | None = None,
+    ) -> ConfigFlowResult:
+        slots = self._slots
+        slot = slots[self._index]
+        times = self._times[slot]
+        if values is None and (known := self._settings.get(slot)):
+            values = {**known, CONF_CUSTOMIZE: bool(known.get(CONF_INDIVIDUAL))}
+        elif values is None:
+            previous = self._settings[slots[self._index - 1]] if self._index else None
+            values = _next_values(previous)
+            if self._index == 1:
+                values.update(EVENING_VALUES)
+        return self.async_show_form(
+            step_id="settings",
+            data_schema=self.add_suggested_values_to_schema(
+                PERIOD_SETTINGS_SCHEMA, values
+            ),
             errors=errors,
             description_placeholders={
-                "added": ", ".join(x["title"] for x in self._periods) or "-"
+                "name": times[CONF_NAME],
+                "start": times[CONF_START][:5],
+                "end": times[CONF_END][:5],
+                "number": str(self._index + 1),
+                "total": str(len(slots)),
             },
         )
 
-    def _edit_period(self, customize: bool) -> ConfigFlowResult:
-        """Show the period we were working on again."""
-        return self._show_period(
-            {
-                CONF_NAME: self._name,
-                **self._period,
-                CONF_CUSTOMIZE: customize,
-                CONF_ADD_ANOTHER: self._add_another,
-            }
-        )
+    async def _individual_done(self) -> ConfigFlowResult:
+        """Keep the settings and go to the next period, or to night mode."""
+        self._settings[self._slots[self._index]] = self._period
+        if self._index + 1 < len(self._slots):
+            self._index += 1
+            return self._show_settings()
+        return await self.async_step_night()
 
-    def _edit_last_period(self, add_another: bool) -> ConfigFlowResult:
-        """Go back to the period that was added last."""
-        period = self._periods.pop()
-        self._name, self._period = period["title"], dict(period["data"])
-        self._add_another = add_another
-        return self._edit_period(customize=bool(self._period.get(CONF_INDIVIDUAL)))
+    async def _individual_back(self) -> ConfigFlowResult:
+        self._settings[self._slots[self._index]] = self._period
+        return self._show_settings({**self._period, CONF_CUSTOMIZE: True})
 
     async def async_step_last_period(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Go back from night mode."""
-        return self._edit_last_period(add_another=False)
-
-    async def _individual_back(self) -> ConfigFlowResult:
-        return self._edit_period(customize=True)
-
-    async def _individual_done(self) -> ConfigFlowResult:
-        """Keep the period and continue."""
-        self._periods.append(
-            ConfigSubentryData(
-                data=self._period,
-                subentry_type=SUBENTRY_PERIOD,
-                title=self._name,
-                unique_id=None,
-            )
-        )
-        if self._add_another:
-            return await self.async_step_period()
-        return await self.async_step_night()
+        self._index = len(self._slots) - 1
+        return self._show_settings()
 
     def _day_start(self) -> str:
-        return day_start(period["data"][CONF_START] for period in self._periods)
+        return day_start(self._times[slot][CONF_START] for slot in self._slots)
 
     def _night_current(self) -> dict[str, Any]:
         return {**DEFAULT_OPTIONS, CONF_NIGHT_END: self._day_start(), **self._night}
@@ -573,14 +620,28 @@ class DaylightConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAI
                 **self._night,
                 **lumens,
             },
-            subentries=self._periods,
+            subentries=[
+                ConfigSubentryData(
+                    data={
+                        CONF_START: self._times[slot][CONF_START],
+                        CONF_END: self._times[slot][CONF_END],
+                        **self._settings[slot],
+                    },
+                    subentry_type=SUBENTRY_PERIOD,
+                    title=self._times[slot][CONF_NAME],
+                    unique_id=None,
+                )
+                for slot in self._slots
+            ],
         )
 
     async def async_step_lumens(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Ask for the lumens of each light."""
-        lights = sorted({x for p in self._periods for x in p["data"][CONF_LIGHTS]})
+        lights = sorted(
+            {x for slot in self._slots for x in self._settings[slot][CONF_LIGHTS]}
+        )
         fields = _light_fields(self.hass, lights)
         if user_input is not None:
             if _go_back(user_input):
@@ -620,9 +681,12 @@ class PeriodSubentryFlow(_IndividualLights, ConfigSubentryFlow):
             for subentry in self._get_entry().subentries.values()
             if subentry.subentry_type == SUBENTRY_PERIOD
         ]
-        return self._show_user(
-            _next_period(periods[-1] if periods else None, len(periods) + 1)
-        )
+        values = _next_values(periods[-1] if periods else None)
+        values[CONF_NAME] = f"Period {len(periods) + 1}"
+        if periods:
+            values[CONF_START] = periods[-1][CONF_END]
+            values[CONF_END] = clock(seconds(periods[-1][CONF_END]) + 3600)
+        return self._show_user(values)
 
     def _show_user(
         self, values: dict[str, Any], errors: dict[str, str] | None = None
@@ -730,13 +794,6 @@ class DaylightOptionsFlow(_NightMode, OptionsFlow):
     ) -> ConfigFlowResult:
         """Close. Changes are already saved."""
         return self.async_create_entry(data=self._current)
-
-    def _day_start(self) -> str:
-        return day_start(
-            subentry.data[CONF_START]
-            for subentry in self.config_entry.subentries.values()
-            if subentry.subentry_type == SUBENTRY_PERIOD
-        )
 
     def _night_current(self) -> dict[str, Any]:
         return self._current

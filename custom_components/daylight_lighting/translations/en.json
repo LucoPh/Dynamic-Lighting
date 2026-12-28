@@ -1,25 +1,80 @@
 {
   "config": {
     "step": {
-      "period": {
-        "title": "Add a period",
-        "description": "During a period, lights move gradually from the start values to the end values. Use the same values twice to keep them steady.\n\nPeriods added so far: {added}",
+      "times": {
+        "title": "Your periods",
+        "description": "Choose the times at which your lights should change. You set the lights and their values for each period on the next screens.\n\nAfter a period ends, its lights keep their last values until their next period starts. Open the lines below for more periods.",
+        "sections": {
+          "period_1": {
+            "name": "Period 1",
+            "data": {
+              "use": "Use this period",
+              "name": "Name",
+              "start": "Start time",
+              "end": "End time"
+            }
+          },
+          "period_2": {
+            "name": "Period 2",
+            "data": {
+              "use": "Use this period",
+              "name": "Name",
+              "start": "Start time",
+              "end": "End time"
+            }
+          },
+          "period_3": {
+            "name": "Period 3",
+            "data": {
+              "use": "Use this period",
+              "name": "Name",
+              "start": "Start time",
+              "end": "End time"
+            }
+          },
+          "period_4": {
+            "name": "Period 4",
+            "data": {
+              "use": "Use this period",
+              "name": "Name",
+              "start": "Start time",
+              "end": "End time"
+            }
+          },
+          "period_5": {
+            "name": "Period 5",
+            "data": {
+              "use": "Use this period",
+              "name": "Name",
+              "start": "Start time",
+              "end": "End time"
+            }
+          },
+          "period_6": {
+            "name": "Period 6",
+            "data": {
+              "use": "Use this period",
+              "name": "Name",
+              "start": "Start time",
+              "end": "End time"
+            }
+          }
+        }
+      },
+      "settings": {
+        "title": "{name}, {start} to {end}",
+        "description": "Period {number} of {total}. Lights move gradually from the start values to the end values. Use the same values twice to keep them steady.",
         "data": {
-          "name": "Name",
           "lights": "Lights",
-          "start": "Start time",
-          "end": "End time",
           "brightness_start": "Brightness at the start",
           "brightness_end": "Brightness at the end",
           "kelvin_start": "Color temperature at the start",
           "kelvin_end": "Color temperature at the end",
           "customize_lights": "Give some lights their own values",
-          "add_another": "Add another period after this one",
           "go_back": "Go back to the previous screen"
         },
         "data_description": {
           "lights": "Rooms and groups are replaced by the individual lights in them.",
-          "end": "After this time the lights keep the end values until their next period starts.",
           "kelvin_start": "Lower is warmer, higher is cooler."
         }
       },
@@ -63,8 +118,10 @@
       },
       "night_signal": {
         "title": "Night mode after a button",
-        "description": "Lasts until your day starts, at {day_start}. Pressing the button during the day, for example when you leave the house, does nothing.",
+        "description": "Night mode starts when you use the button between these times, and lasts until the end time. Outside these times, the button is ignored.",
         "data": {
+          "night_start": "Start time",
+          "night_end": "End time",
           "night_brightness": "Brightness",
           "night_kelvin": "Color temperature",
           "night_triggers": "Bedside button",
@@ -85,8 +142,9 @@
       }
     },
     "error": {
-      "no_name": "Enter a name.",
-      "no_lights": "Choose at least one light."
+      "no_lights": "Choose at least one light.",
+      "no_periods": "Turn on at least one period.",
+      "incomplete": "Fill in a name, a start time and an end time for every period you use."
     },
     "abort": {
       "single_instance_allowed": "Daylight Lighting is already set up. Change it from its own page."
@@ -211,8 +269,10 @@
       },
       "night_signal": {
         "title": "Night mode after a button",
-        "description": "Lasts until your day starts, at {day_start}. Pressing the button during the day, for example when you leave the house, does nothing.",
+        "description": "Night mode starts when you use the button between these times, and lasts until the end time. Outside these times, the button is ignored.",
         "data": {
+          "night_start": "Start time",
+          "night_end": "End time",
           "night_brightness": "Brightness",
           "night_kelvin": "Color temperature",
           "night_triggers": "Bedside button",

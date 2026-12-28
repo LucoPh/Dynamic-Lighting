@@ -63,7 +63,6 @@ from .const import (
     NIGHT_HOLD,
     NIGHT_OFF,
     NIGHT_SIGNAL,
-    NIGHT_SIGNAL_HOURS,
     SETTLE,
     STEP_BRIGHTNESS,
     STEP_KELVIN,
@@ -71,15 +70,7 @@ from .const import (
     TRANSITION,
     TRANSITION_TURNED_ON,
 )
-from .schedule import (
-    Period,
-    active_period,
-    clock,
-    day_start,
-    in_window,
-    last_occurrence,
-    seconds,
-)
+from .schedule import Period, active_period, in_window, last_occurrence
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -121,15 +112,6 @@ class DaylightController:
             for subentry in entry.subentries.values()
             if subentry.subentry_type == SUBENTRY_PERIOD
         ]
-        if self.options[CONF_NIGHT_MODE] == NIGHT_SIGNAL:
-            # Lasts until the day starts
-            self._night_end = day_start(clock(period.start) for period in self.periods)
-            self._night_start = clock(
-                seconds(self._night_end) - NIGHT_SIGNAL_HOURS * 3600
-            )
-        else:
-            self._night_start = self.options[CONF_NIGHT_START]
-            self._night_end = self.options[CONF_NIGHT_END]
         self.lights = sorted({x for period in self.periods for x in period.lights})
         lumens = self.options[CONF_LUMENS]
         self._lumens = {x: lumens[x] for x in self.lights if lumens.get(x)}
@@ -223,7 +205,7 @@ class DaylightController:
     def night_window(self, now: datetime) -> bool:
         """Return if it is the time of day for night mode."""
         return self.options[CONF_NIGHT_MODE] != NIGHT_OFF and in_window(
-            now, self._night_start, self._night_end
+            now, self.options[CONF_NIGHT_START], self.options[CONF_NIGHT_END]
         )
 
     def night_active(self, now: datetime) -> bool:
@@ -285,7 +267,7 @@ class DaylightController:
         if self.night_since and (
             self.options[CONF_NIGHT_MODE] != NIGHT_SIGNAL
             or not self.night_window(now)
-            or self.night_since < last_occurrence(now, self._night_start)
+            or self.night_since < last_occurrence(now, self.options[CONF_NIGHT_START])
         ):
             self.night_since = None
             changed = True

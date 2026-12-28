@@ -16,7 +16,7 @@ CONF_BRIGHTNESS_START = "brightness_start"
 CONF_BRIGHTNESS_END = "brightness_end"
 CONF_KELVIN_START = "kelvin_start"
 CONF_KELVIN_END = "kelvin_end"
-CONF_ADD_ANOTHER = "add_another"
+CONF_USE = "use"
 CONF_CUSTOMIZE = "customize_lights"
 CONF_GO_BACK = "go_back"
 
@@ -33,8 +33,6 @@ CONF_NIGHT_TRIGGERS = "night_triggers"
 NIGHT_OFF = "off"
 NIGHT_ALWAYS = "always"
 NIGHT_SIGNAL = "signal"
-# The button counts in the hours before the day starts, not during the day
-NIGHT_SIGNAL_HOURS = 12
 
 # Manual changes
 CONF_KEEP_MANUAL = "keep_manual"

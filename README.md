@@ -40,10 +40,9 @@ Open **Settings > Devices & services > Daylight Lighting**.
 - **Individual lights.** Within a period, any light can have its own brightness and
   color temperature. Those values are used as they are, without matching by lumens.
 - **Lights that are off stay off.** They get the right setting when switched on.
-- **Night mode** is one fixed setting for all lights: every night between two
-  times, or only after you press a button. After a button it lasts until the day
-  starts, which is when your first morning period starts (06:00 if there is none).
-  The button only counts in the 12 hours before that.
+- **Night mode** is one fixed setting for all lights between two times: every
+  night, or only after you press a button. The button is ignored outside those
+  times, and night mode ends by itself at the end time.
 - **Manual changes.** A light you change while it is on is left alone until the
   time you set, until you press *Reset manual changes*, or until night mode is
   started with the button.
