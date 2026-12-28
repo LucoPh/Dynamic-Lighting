@@ -1,3 +1,5 @@
+<img src="images/logo.svg" alt="" width="96">
+
 # Dynamic Lighting for Home Assistant
 
 Changes the brightness and color temperature of your lights through the day, in
