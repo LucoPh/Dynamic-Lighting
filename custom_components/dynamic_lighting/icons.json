@@ -1,13 +1,36 @@
 {
   "entity": {
-    "button": { "reset_manual": { "default": "mdi:restore" } },
+    "button": {
+      "reset_manual": {
+        "default": "mdi:restore"
+      }
+    },
     "sensor": {
-      "current_period": { "default": "mdi:sun-clock" },
-      "manual_lights": { "default": "mdi:hand-back-right" }
+      "current_period": {
+        "default": "mdi:sun-clock"
+      },
+      "manual_lights": {
+        "default": "mdi:hand-back-right"
+      }
     },
     "switch": {
-      "enabled": { "default": "mdi:theme-light-dark" },
-      "night_mode": { "default": "mdi:weather-night" }
+      "enabled": {
+        "default": "mdi:theme-light-dark"
+      },
+      "night_mode": {
+        "default": "mdi:weather-night"
+      },
+      "light_automatic": {
+        "default": "mdi:lightbulb-auto",
+        "state": {
+          "off": "mdi:hand-back-right"
+        }
+      }
+    }
+  },
+  "services": {
+    "reset_manual": {
+      "service": "mdi:restore"
     }
   }
 }

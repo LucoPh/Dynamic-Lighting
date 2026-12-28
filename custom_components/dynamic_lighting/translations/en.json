@@ -360,6 +360,21 @@
       },
       "night_mode": {
         "name": "Night mode"
+      },
+      "light_automatic": {
+        "name": "{light} automatic"
+      }
+    }
+  },
+  "services": {
+    "reset_manual": {
+      "name": "Reset manual changes",
+      "description": "Hands lights that were changed by hand back to the schedule.",
+      "fields": {
+        "lights": {
+          "name": "Lights",
+          "description": "The lights to reset. Leave empty for all lights."
+        }
       }
     }
   }

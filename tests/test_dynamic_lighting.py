@@ -561,3 +561,32 @@ async def test_who_changed_it(hass, env):
     await hass.services.async_call("light", "turn_off", {"entity_id": B, "transition": 5}, blocking=True, context=off)
     for b in (20, 10, 2): put(B, off, b=b, k=2200); await e.plus(2)
     put(B, off, state="off"); await hass.async_block_till_done(); assert B not in e.manual()
+
+async def test_reset_individual_lights(hass, env):
+    from homeassistant.exceptions import ServiceValidationError
+    from homeassistant.helpers import entity_registry as er
+    e = env; entry = await install(hass); await e.plus(30); e.take()
+    def sw(l): return hass.states.get(f"switch.dynamic_lighting_{l[6:]}_automatic")
+    assert [sw(l).state for l in (A, B, C, X)] == ["on"] * 4 and sw(A).attributes["friendly_name"] == "Dynamic Lighting A automatic" and sw(A).attributes["light"] == A
+    for l in (A, B, C): e.put(l, b=40)
+    await hass.async_block_till_done(); assert [sw(l).state for l in (A, B, C, X)] == ["off", "off", "off", "on"] and hass.states.get(MAN).attributes["names"] == ["A", "B", "C"]
+    # one light
+    await e.call("switch", "turn_on", sw(A).entity_id); assert e.take() == [(A, 100, 4500, 10)] and e.manual() == [B, C] and sw(A).state == "on"
+    # several, also as a group; the rest stays
+    e.put(X, b=40); await hass.async_block_till_done()
+    async def act(**d): await hass.services.async_call(D, "reset_manual", d, blocking=True); await hass.async_block_till_done()
+    await act(lights=["light.room"]); assert sorted(c[0] for c in e.take()) == [B, C] and e.manual() == [X]
+    with pytest.raises(ServiceValidationError): await act(lights=["light.nope", X])
+    assert e.manual() == [X]
+    await act(); assert e.manual() == [] and len(e.take()) == 4
+    # leave a light alone without changing it, until the next day
+    await e.call("switch", "turn_off", sw(A).entity_id); assert e.manual() == [A]
+    await e.at(28, "20:00"); assert A not in {c[0] for c in e.take()}
+    await e.at(29, "06:00"); assert e.manual() == [] and sw(A).state == "on"
+    # a light that leaves all periods loses its switch, and without manual changes there are none
+    for s in list(entry.subentries.values()): hass.config_entries.async_update_subentry(entry, s, data={**s.data, "lights": [A, B]})
+    await hass.async_block_till_done(); assert sw(C) is None and sw(A).state == "on"
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "keep_manual": False}); await hass.async_block_till_done()
+    assert not [x for x in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id) if x.unique_id.count("light_automatic")]
+    await hass.config_entries.async_unload(entry.entry_id)
+    with pytest.raises(ServiceValidationError): await act()

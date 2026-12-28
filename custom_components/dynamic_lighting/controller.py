@@ -618,19 +618,24 @@ class DynamicController:
         )
 
     @callback
-    def _clear_manual(self) -> None:
-        self.manual.clear()
-        self._marked.clear()
-        for light in list(self._checks):
+    def _clear_manual(self, lights: Iterable[str] | None = None) -> None:
+        for light in list(self.lights if lights is None else lights):
+            self.manual.discard(light)
+            self._marked.pop(light, None)
             self._cancel_check(light)
 
     # Controls
 
-    async def async_reset_manual(self) -> None:
-        """Hand all lights back to the schedule."""
-        self._clear_manual()
+    async def async_reset_manual(self, lights: Iterable[str] | None = None) -> None:
+        """Hand lights back to the schedule, all of them if none are given."""
+        self._clear_manual(lights)
         self._updated()
-        await self.async_apply(force=True)
+        await self.async_apply(lights, force=True)
+
+    @callback
+    def async_set_manual(self, light: str) -> None:
+        """Leave a light alone, as if it was changed by hand."""
+        self._mark_manual(light)
 
     async def async_set_enabled(self, enabled: bool) -> None:
         """Pause or resume."""

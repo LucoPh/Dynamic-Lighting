@@ -1,0 +1,10 @@
+reset_manual:
+  fields:
+    lights:
+      required: false
+      example: light.kitchen
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: light

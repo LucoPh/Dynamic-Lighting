@@ -1,16 +1,21 @@
-"""Switches: the automation itself, and night mode."""
+"""Switches: the automation itself, night mode, and each light."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import DynamicConfigEntry
-from .const import CONF_NIGHT_MODE, NIGHT_SIGNAL
+from .const import CONF_KEEP_MANUAL, CONF_NIGHT_MODE, NIGHT_SIGNAL
+from .controller import DynamicController
 from .entity import DynamicEntity
+from .lights import light_name
+
+LIGHT_KEY = "light_automatic"
 
 
 async def async_setup_entry(
@@ -23,7 +28,22 @@ async def async_setup_entry(
     entities: list[DynamicEntity] = [EnabledSwitch(controller, "enabled")]
     if controller.options[CONF_NIGHT_MODE] == NIGHT_SIGNAL:
         entities.append(NightSwitch(controller, "night_mode"))
+    if controller.options[CONF_KEEP_MANUAL]:
+        entities += [LightSwitch(controller, light) for light in controller.lights]
+    _remove_old_lights(hass, entry, {entity.unique_id for entity in entities})
     async_add_entities(entities)
+
+
+@callback
+def _remove_old_lights(
+    hass: HomeAssistant, entry: DynamicConfigEntry, current: set[str | None]
+) -> None:
+    """Remove the switches of lights that are no longer in a period."""
+    registry = er.async_get(hass)
+    prefix = f"{entry.entry_id}_{LIGHT_KEY}_"
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.unique_id.startswith(prefix) and entity.unique_id not in current:
+            registry.async_remove(entity.entity_id)
 
 
 class EnabledSwitch(DynamicEntity, SwitchEntity):
@@ -58,3 +78,30 @@ class NightSwitch(DynamicEntity, SwitchEntity):
     async def async_turn_off(self, **kwargs: Any) -> None:
         """End night mode."""
         await self.controller.async_end_night()
+
+
+class LightSwitch(DynamicEntity, SwitchEntity):
+    """On while a light follows the schedule, off after a change by hand."""
+
+    def __init__(self, controller: DynamicController, light: str) -> None:
+        """Initialize."""
+        super().__init__(controller, LIGHT_KEY)
+        self._light = light
+        self._attr_unique_id = f"{controller.entry.entry_id}_{LIGHT_KEY}_{light}"
+        self._attr_translation_placeholders = {
+            "light": light_name(controller.hass, light)
+        }
+        self._attr_extra_state_attributes = {"light": light}
+
+    @property
+    def is_on(self) -> bool:
+        """Return if the light follows the schedule."""
+        return self._light not in self.controller.manual
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Hand the light back to the schedule."""
+        await self.controller.async_reset_manual([self._light])
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Leave the light alone."""
+        self.controller.async_set_manual(self._light)

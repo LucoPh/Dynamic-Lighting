@@ -22,7 +22,6 @@ from homeassistant.config_entries import (
     OptionsFlow,
     SubentryFlowResult,
 )
-from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
@@ -64,6 +63,7 @@ from .const import (
     OLD_DOMAIN,
     SUBENTRY_PERIOD,
 )
+from .lights import individual_lights
 from .prepare import async_find_topic
 from .schedule import clock, day_start, seconds
 
@@ -209,32 +209,6 @@ def _next_values(previous: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def _individual_lights(hass: HomeAssistant, lights: list[str]) -> list[str]:
-    """Replace rooms and groups by the lights in them.
-
-    Adjusting a group would also switch on the lights in it that are off.
-    """
-    result: list[str] = []
-    seen: set[str] = set()
-
-    def add(light: str) -> None:
-        if light in seen:
-            return
-        seen.add(light)
-        state = hass.states.get(light)
-        members = state.attributes.get(ATTR_ENTITY_ID) if state else None
-        if isinstance(members, (list, tuple, set, frozenset)) and members:
-            for member in sorted(members):
-                if member.startswith("light."):
-                    add(member)
-        else:
-            result.append(light)
-
-    for light in lights:
-        add(light)
-    return result
-
-
 def _clean_period(
     hass: HomeAssistant, user_input: dict[str, Any]
 ) -> tuple[str, dict[str, Any], dict[str, str]]:
@@ -242,7 +216,7 @@ def _clean_period(
     data = {**user_input}
     data.pop(CONF_CUSTOMIZE, None)
     name = data.pop(CONF_NAME).strip()
-    data[CONF_LIGHTS] = _individual_lights(hass, data[CONF_LIGHTS])
+    data[CONF_LIGHTS] = individual_lights(hass, data[CONF_LIGHTS])
     errors = {}
     if not name:
         errors[CONF_NAME] = "no_name"
@@ -578,7 +552,7 @@ class DynamicConfigFlow(_IndividualLights, _NightMode, ConfigFlow, domain=DOMAIN
             self._index -= 1
             return self._show_settings()
         customize = user_input.pop(CONF_CUSTOMIZE)
-        lights = _individual_lights(self.hass, user_input.get(CONF_LIGHTS, []))
+        lights = individual_lights(self.hass, user_input.get(CONF_LIGHTS, []))
         if not lights:
             return self._show_settings(
                 {**user_input, CONF_CUSTOMIZE: customize}, {CONF_LIGHTS: "no_lights"}

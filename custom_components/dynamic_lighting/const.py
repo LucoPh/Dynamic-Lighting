@@ -10,6 +10,8 @@ PLATFORMS = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 
 SUBENTRY_PERIOD = "period"
 
+SERVICE_RESET_MANUAL = "reset_manual"
+
 # Period
 CONF_NAME = "name"
 CONF_LIGHTS = "lights"

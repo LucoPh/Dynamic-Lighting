@@ -64,9 +64,21 @@ Open **Settings > Devices & services > Dynamic Lighting**.
 |---|---|
 | `switch.dynamic_lighting_automatic_adjustment` | Pause and resume everything |
 | `switch.dynamic_lighting_night_mode` | Start or end night mode (only with "after I press a button") |
-| `button.dynamic_lighting_reset_manual_changes` | Hand manual lights back |
+| `switch.dynamic_lighting_<light>_automatic` | One for each light. Off means you changed it by hand. Turn it on to reset that light, or off to leave it alone |
+| `button.dynamic_lighting_reset_manual_changes` | Hand all manual lights back |
 | `sensor.dynamic_lighting_current_period` | Active period, with the setting of each light |
 | `sensor.dynamic_lighting_manual_lights` | Lights you changed by hand |
+
+The action `dynamic_lighting.reset_manual` resets the lights you give it, or all of
+them if you give none:
+
+```yaml
+action: dynamic_lighting.reset_manual
+data:
+  lights:
+    - light.kitchen
+    - light.hallway
+```
 
 ## Coming from Daylight Lighting
 

@@ -11,6 +11,7 @@ from homeassistant.util import dt as dt_util
 
 from . import DynamicConfigEntry
 from .entity import DynamicEntity
+from .lights import light_name
 from .schedule import active_period
 
 
@@ -72,4 +73,8 @@ class ManualLightsSensor(DynamicEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return which lights."""
-        return {"lights": sorted(self.controller.manual)}
+        lights = sorted(self.controller.manual)
+        return {
+            "lights": lights,
+            "names": [light_name(self.hass, light) for light in lights],
+        }
