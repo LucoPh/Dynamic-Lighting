@@ -8,12 +8,14 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import DynamicConfigEntry
-from .const import CONF_KEEP_MANUAL, CONF_NIGHT_MODE, NIGHT_SIGNAL
+from .const import CONF_KEEP_MANUAL, CONF_NIGHT_MODE, CONF_RESET_TIME, NIGHT_SIGNAL
 from .controller import DynamicController
 from .entity import DynamicEntity
 from .lights import light_name
+from .schedule import active_period
 
 LIGHT_KEY = "light_automatic"
 
@@ -83,6 +85,8 @@ class NightSwitch(DynamicEntity, SwitchEntity):
 class LightSwitch(DynamicEntity, SwitchEntity):
     """On while a light follows the schedule, off after a change by hand."""
 
+    _unrecorded_attributes = frozenset({"light", "period", "until", "paused"})
+
     def __init__(self, controller: DynamicController, light: str) -> None:
         """Initialize."""
         super().__init__(controller, LIGHT_KEY)
@@ -91,12 +95,24 @@ class LightSwitch(DynamicEntity, SwitchEntity):
         self._attr_translation_placeholders = {
             "light": light_name(controller.hass, light)
         }
-        self._attr_extra_state_attributes = {"light": light}
 
     @property
     def is_on(self) -> bool:
         """Return if the light follows the schedule."""
         return self._light not in self.controller.manual
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return what is shown in the window of the light."""
+        now = dt_util.now()
+        period = active_period(self.controller.periods, self._light, now)
+        name = period.name if period else None
+        return {
+            "light": self._light,
+            "period": "Night mode" if self.controller.night_active(now) else name,
+            "until": self.controller.options[CONF_RESET_TIME][:5],
+            "paused": not self.controller.enabled,
+        }
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Hand the light back to the schedule."""

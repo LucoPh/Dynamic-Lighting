@@ -590,3 +590,15 @@ async def test_reset_individual_lights(hass, env):
     assert not [x for x in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id) if x.unique_id.count("light_automatic")]
     await hass.config_entries.async_unload(entry.entry_id)
     with pytest.raises(ServiceValidationError): await act()
+
+async def test_button_in_light_window(hass, env, hass_client_no_auth):
+    from homeassistant.setup import async_setup_component
+    from homeassistant.components import frontend
+    assert await async_setup_component(hass, "http", {}); hass.data.setdefault(frontend.DATA_EXTRA_MODULE_URL, set()); hass.config.components.add("frontend")
+    await install(hass); urls = [u for u in hass.data[frontend.DATA_EXTRA_MODULE_URL] if D in u]; assert len(urls) == 1 and "?v=" in urls[0]
+    r = await (await hass_client_no_auth()).get(urls[0]); assert r.status == 200 and "more-info-light" in await r.text()
+    def at(): return hass.states.get("switch.dynamic_lighting_a_automatic").attributes
+    assert (at()["period"], at()["until"], at()["paused"]) == ("Day", "06:00", False)
+    await env.at(28, "20:00"); assert at()["period"] == "Evening"
+    await env.call("switch", "turn_on", NS); assert at()["period"] == "Night mode"
+    await env.call("switch", "turn_off", SW); assert at()["paused"] is True

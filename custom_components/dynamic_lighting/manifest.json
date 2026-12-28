@@ -1,7 +1,7 @@
 {
   "domain": "dynamic_lighting",
   "name": "Dynamic Lighting",
-  "after_dependencies": ["mqtt"],
+  "after_dependencies": ["frontend", "http", "mqtt"],
   "codeowners": ["@LucoPh"],
   "config_flow": true,
   "documentation": "https://github.com/LucoPh/Dynamic-Lighting",
@@ -10,5 +10,5 @@
   "issue_tracker": "https://github.com/LucoPh/Dynamic-Lighting/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "2.4.0"
+  "version": "2.5.0"
 }

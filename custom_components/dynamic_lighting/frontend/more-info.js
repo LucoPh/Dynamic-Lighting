@@ -1,0 +1,134 @@
+/*
+ * Adds an "Auto" button to the window that opens when you tap a light.
+ *
+ * Home Assistant has no official way to do this, so it is added to the window
+ * after Home Assistant has drawn it. Everything here is optional: if the window
+ * looks different in a new version, the button is left out and the rest works.
+ */
+const SUN =
+  "M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5";
+
+const STYLE = `
+  .dynamic-lighting-button {
+    display: inline-flex; align-items: center; gap: 8px; flex: none;
+    height: 40px; margin: 0 4px; padding: 0 14px 0 10px; border: 0;
+    border-radius: 20px; cursor: pointer; background: transparent;
+    color: var(--primary-text-color); font: inherit; font-size: 14px;
+    font-weight: 500; transition: background-color 180ms ease-in-out;
+  }
+  .dynamic-lighting-button[aria-pressed="true"] {
+    background: var(--state-light-active-color, #ffb04d); color: #1c1200;
+  }
+  .dynamic-lighting-button:focus-visible {
+    outline: 2px solid var(--primary-text-color); outline-offset: 2px;
+  }
+  .dynamic-lighting-button svg {
+    width: 22px; height: 22px; fill: none; stroke: currentColor;
+    stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .dynamic-lighting-detail {
+    margin-top: -20px; text-align: center; font-size: 14px;
+    color: var(--secondary-text-color);
+  }
+`;
+
+const getHass = () => document.querySelector("home-assistant")?.hass;
+
+/** The switch of Dynamic Lighting that belongs to a light. */
+const findSwitch = (hass, light) =>
+  Object.values(hass.states).find(
+    (state) =>
+      state.entity_id.startsWith("switch.") &&
+      state.attributes.light === light &&
+      hass.entities?.[state.entity_id]?.platform === "dynamic_lighting"
+  );
+
+const describe = (state) => {
+  const { period, until, paused } = state.attributes;
+  if (paused) return "Automatic adjustment is paused";
+  if (state.state === "on") return period ? `Automatic: ${period}` : "Automatic";
+  return until ? `Changed by hand, until ${until}` : "Changed by hand";
+};
+
+const create = (root) => {
+  const style = document.createElement("style");
+  style.textContent = STYLE;
+  const detail = document.createElement("div");
+  detail.className = "dynamic-lighting-detail";
+  const separator = document.createElement("div");
+  separator.className = "separator";
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "dynamic-lighting-button";
+  button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${SUN}"></path></svg>Auto`;
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const hass = getHass();
+    const entityId = button.dataset.entity;
+    const isOn = hass?.states[entityId]?.state === "on";
+    hass?.callService("switch", isOn ? "turn_off" : "turn_on", {
+      entity_id: entityId,
+    });
+  });
+  root.append(style);
+  return { detail, separator, button };
+};
+
+const refresh = (element) => {
+  const root = element.shadowRoot;
+  const hass = getHass();
+  const light = element.stateObj?.entity_id;
+  if (!root || !hass || !light) return;
+  const state = findSwitch(hass, light);
+  const group = root.querySelector("ha-icon-button-group");
+  const parts = element.__dynamicLighting;
+  if (!state || state.state === "unavailable" || !group) {
+    if (parts) [parts.detail, parts.separator, parts.button].forEach((x) => x.remove());
+    return;
+  }
+  const { detail, separator, button } =
+    parts ?? (element.__dynamicLighting = create(root));
+  if (button.parentNode !== group || group.lastElementChild !== button) {
+    group.append(separator, button);
+  }
+  const header = root.querySelector("ha-more-info-state-header");
+  if (header && header.nextElementSibling !== detail) header.after(detail);
+
+  const text = describe(state);
+  if (detail.textContent !== text) detail.textContent = text;
+  const pressed = String(state.state === "on");
+  if (button.getAttribute("aria-pressed") !== pressed) {
+    button.setAttribute("aria-pressed", pressed);
+  }
+  button.title = text;
+  button.dataset.entity = state.entity_id;
+};
+
+const safely = (element) => {
+  try {
+    refresh(element);
+  } catch (err) {
+    if (!safely.warned) console.warn("Dynamic Lighting: no Auto button", err);
+    safely.warned = true;
+  }
+};
+
+customElements.whenDefined("more-info-light").then(() => {
+  const proto = customElements.get("more-info-light").prototype;
+  const { updated } = proto;
+
+  proto.updated = function (...args) {
+    updated?.apply(this, args);
+    safely(this);
+    // The window is only redrawn when the light changes. Our switch can change by
+    // itself, so keep looking at it for as long as the window is open.
+    this.__dynamicLightingTimer ??= setInterval(() => {
+      if (this.isConnected) {
+        safely(this);
+      } else {
+        clearInterval(this.__dynamicLightingTimer);
+        this.__dynamicLightingTimer = undefined;
+      }
+    }, 300);
+  };
+});

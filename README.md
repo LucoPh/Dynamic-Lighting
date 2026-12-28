@@ -69,6 +69,9 @@ Open **Settings > Devices & services > Dynamic Lighting**.
 | `sensor.dynamic_lighting_current_period` | Active period, with the setting of each light |
 | `sensor.dynamic_lighting_manual_lights` | Lights you changed by hand |
 
+The window that opens when you tap a light also gets an **Auto** button. It does the
+same as the switch of that light. After an update, refresh the page to see it.
+
 The action `dynamic_lighting.reset_manual` resets the lights you give it, or all of
 them if you give none:
 

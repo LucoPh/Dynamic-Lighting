@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .const import CONF_LIGHTS, CONF_REPLACES, DOMAIN, PLATFORMS, SERVICE_RESET_MANUAL
 from .controller import DynamicController
@@ -18,8 +21,27 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 type DynamicConfigEntry = ConfigEntry[DynamicController]
 
 
+async def _async_add_button(hass: HomeAssistant) -> None:
+    """Add our button to the window of a light."""
+    if not {"frontend", "http"} <= hass.config.components:
+        return
+    # Only import these when they are in use
+    from homeassistant.components.frontend import add_extra_js_url  # noqa: PLC0415
+    from homeassistant.components.http import StaticPathConfig  # noqa: PLC0415
+
+    integration = await async_get_integration(hass, DOMAIN)
+    url = f"/{DOMAIN}/more-info.js"
+    path = Path(__file__).parent / "frontend" / "more-info.js"
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(url, str(path), cache_headers=True)]
+    )
+    # A new version has a new address, so that browsers do not keep the old one
+    add_extra_js_url(hass, f"{url}?v={integration.version}")
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Add the action."""
+    """Add the action, and the button in the window of a light."""
+    await _async_add_button(hass)
 
     async def reset_manual(call: ServiceCall) -> None:
         """Hand some or all lights back to the schedule."""
