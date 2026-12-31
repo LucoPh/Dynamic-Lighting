@@ -125,22 +125,34 @@ const safely = (element) => {
   }
 };
 
+/** Keep the button up to date for as long as the window is open. The window is
+ *  only redrawn when the light changes, but our switch can change by itself. */
+const watch = (element) => {
+  safely(element);
+  element.__dynamicLightingTimer ??= setInterval(() => {
+    if (element.isConnected) {
+      safely(element);
+    } else {
+      clearInterval(element.__dynamicLightingTimer);
+      element.__dynamicLightingTimer = undefined;
+    }
+  }, 300);
+};
+
+/** Find elements on the page, also inside other elements. */
+const findAll = (tag, root = document) =>
+  [...root.querySelectorAll("*")].flatMap((element) => [
+    ...(element.localName === tag ? [element] : []),
+    ...(element.shadowRoot ? findAll(tag, element.shadowRoot) : []),
+  ]);
+
 customElements.whenDefined("more-info-light").then(() => {
   const proto = customElements.get("more-info-light").prototype;
   const { updated } = proto;
-
   proto.updated = function (...args) {
     updated?.apply(this, args);
-    safely(this);
-    // The window is only redrawn when the light changes. Our switch can change by
-    // itself, so keep looking at it for as long as the window is open.
-    this.__dynamicLightingTimer ??= setInterval(() => {
-      if (this.isConnected) {
-        safely(this);
-      } else {
-        clearInterval(this.__dynamicLightingTimer);
-        this.__dynamicLightingTimer = undefined;
-      }
-    }, 300);
+    watch(this);
   };
+  // The first window can already be drawn before we get here
+  findAll("more-info-light").forEach(watch);
 });
